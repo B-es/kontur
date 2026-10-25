@@ -282,8 +282,8 @@ def build_parser() -> argparse.ArgumentParser:
     web.add_argument("--root", default=".", help="project root")
     web.add_argument(
         "--content-dir",
-        default="documents",
-        help="subdirectory for Markdown documents (default: documents)",
+        default=None,
+        help="subdirectory for Markdown documents (default: documents or config)",
     )
     web.add_argument("--host", default="127.0.0.1", help="bind host")
     web.add_argument("--port", type=int, default=8000, help="bind port")
@@ -297,8 +297,8 @@ def build_parser() -> argparse.ArgumentParser:
     content_scan.add_argument("--root", default=".", help="project root")
     content_scan.add_argument(
         "--content-dir",
-        default="documents",
-        help="subdirectory for Markdown documents (default: documents)",
+        default=None,
+        help="subdirectory for Markdown documents (default: documents or config)",
     )
     content_scan.add_argument("--db", default=None, help="optional content SQLite path")
     content_scan.set_defaults(func=_cmd_content_scan)

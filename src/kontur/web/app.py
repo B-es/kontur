@@ -23,7 +23,7 @@ STATIC_DIR = WEB_DIR / "static"
 def create_app(
     root: str | Path,
     *,
-    content_dir: str | None = "documents",
+    content_dir: str | None = None,
     db_path: str | Path | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Контур: содержание работы", version="0.1.0")
