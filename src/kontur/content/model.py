@@ -240,5 +240,6 @@ class DependencyEdge:
 
 @dataclass(frozen=True, slots=True)
 class ProjectConfig:
+    content_dir: str = "documents"
     summary_documents: tuple[str, ...] = ()
     edges: tuple[DependencyEdge, ...] = ()

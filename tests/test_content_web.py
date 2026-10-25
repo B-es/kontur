@@ -61,7 +61,7 @@ def test_create_edit_confirm_and_impact_flow(tmp_path: Path) -> None:
     impacts_page = client.get("/impacts")
     assert impacts_page.status_code == 200
     assert "intro.md" in impacts_page.text
-    assert (tmp_path / "chapter.md").read_text(encoding="utf-8") == "# Глава\n\nТочность 0.90.\n"
+    assert (tmp_path / "documents" / "chapter.md").read_text(encoding="utf-8") == "# Глава\n\nТочность 0.90.\n"
 
 
 def test_reject_and_agents_and_scan_routes(tmp_path: Path) -> None:

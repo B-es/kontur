@@ -196,7 +196,7 @@ def _cmd_web(args: argparse.Namespace) -> int:
         ) from exc
     from .web.app import create_app
 
-    app = create_app(args.root, db_path=args.db)
+    app = create_app(args.root, content_dir=args.content_dir, db_path=args.db)
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
@@ -204,7 +204,7 @@ def _cmd_web(args: argparse.Namespace) -> int:
 def _cmd_content_scan(args: argparse.Namespace) -> int:
     from .content.service import ContentProject
 
-    project = ContentProject(args.root, db_path=args.db)
+    project = ContentProject(args.root, content_dir=args.content_dir, db_path=args.db)
     result = project.scan()
     print(f"indexed:   {result.indexed}")
     print(f"updated:   {result.updated}")
@@ -279,7 +279,12 @@ def build_parser() -> argparse.ArgumentParser:
         "web",
         help="start the Markdown content web interface",
     )
-    web.add_argument("--root", default=".", help="project root with Markdown files")
+    web.add_argument("--root", default=".", help="project root")
+    web.add_argument(
+        "--content-dir",
+        default="documents",
+        help="subdirectory for Markdown documents (default: documents)",
+    )
     web.add_argument("--host", default="127.0.0.1", help="bind host")
     web.add_argument("--port", type=int, default=8000, help="bind port")
     web.add_argument("--db", default=None, help="optional content SQLite path")
@@ -289,7 +294,12 @@ def build_parser() -> argparse.ArgumentParser:
         "content-scan",
         help="index Markdown files and create semantic change candidates",
     )
-    content_scan.add_argument("--root", default=".", help="project root with Markdown files")
+    content_scan.add_argument("--root", default=".", help="project root")
+    content_scan.add_argument(
+        "--content-dir",
+        default="documents",
+        help="subdirectory for Markdown documents (default: documents)",
+    )
     content_scan.add_argument("--db", default=None, help="optional content SQLite path")
     content_scan.set_defaults(func=_cmd_content_scan)
 

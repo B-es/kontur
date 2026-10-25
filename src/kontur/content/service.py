@@ -46,6 +46,7 @@ class ContentProject:
         self,
         root: str | Path,
         *,
+        content_dir: str | None = None,
         db_path: str | Path | None = None,
         registry: DocumentTypeRegistry = DEFAULT_REGISTRY,
         analyzer: SemanticAnalyzer | None = None,
@@ -53,10 +54,22 @@ class ContentProject:
     ) -> None:
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
+        self.config = config or load_project_config(self.root)
+        configured_dir = content_dir or self.config.content_dir or "documents"
+        configured_dir = str(configured_dir).strip().strip("/\\")
+        if configured_dir in {"", "."}:
+            self.content_dir = "."
+            self.content_root = self.root
+        else:
+            if Path(configured_dir).is_absolute() or ".." in Path(configured_dir).parts:
+                raise ValueError("content_dir must be a relative path inside the project")
+            self.content_dir = configured_dir
+            self.content_root = self.root / configured_dir
+        self.content_root.mkdir(parents=True, exist_ok=True)
         self.registry = registry
         self.analyzer = analyzer or create_semantic_analyzer()
-        self.store = ContentStore(db_path or self.root / ".kontur" / "content.sqlite")
-        self.config = config or load_project_config(self.root)
+        default_db = self.root / ".kontur" / (self.content_dir if self.content_dir != "." else "root") / "content.sqlite"
+        self.store = ContentStore(db_path or default_db)
 
     # indexing ----------------------------------------------------------
 
@@ -120,7 +133,7 @@ class ContentProject:
         )
 
     def save_document(self, path: str | Path, content: str) -> SaveResult:
-        relative = self._relative(self.root / path)
+        relative = self._relative(path)
         if not self.registry.supports(relative):
             raise ValueError(f"unsupported document type: {relative}")
         parsed = self.registry.parse(relative, content)
@@ -130,7 +143,7 @@ class ContentProject:
             return SaveResult(document=existing, changes=(), created=False)
         created = existing is None
         version = 1 if created else existing.version + 1
-        target = self.root / relative
+        target = self.content_root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
         drafts: Sequence[ChangeDraft] = ()
@@ -165,10 +178,10 @@ class ContentProject:
         return SaveResult(document=document, changes=tuple(changes), created=created)
 
     def _iter_document_paths(self) -> Iterable[Path]:
-        for path in sorted(self.root.rglob("*")):
+        for path in sorted(self.content_root.rglob("*")):
             if path.is_dir():
                 continue
-            relative_parts = path.relative_to(self.root).parts
+            relative_parts = path.relative_to(self.content_root).parts
             if any(part.startswith(".") for part in relative_parts):
                 continue
             if not self.registry.supports(path):
@@ -180,14 +193,14 @@ class ContentProject:
         if candidate.is_absolute():
             resolved = candidate.resolve()
             try:
-                return resolved.relative_to(self.root).as_posix()
+                return resolved.relative_to(self.content_root).as_posix()
             except ValueError as exc:
-                raise ValueError(f"path is outside project: {path}") from exc
-        resolved = (self.root / candidate).resolve()
+                raise ValueError(f"path is outside content directory: {path}") from exc
+        resolved = (self.content_root / candidate).resolve()
         try:
-            return resolved.relative_to(self.root).as_posix()
+            return resolved.relative_to(self.content_root).as_posix()
         except ValueError as exc:
-            raise ValueError(f"path is outside project: {path}") from exc
+            raise ValueError(f"path is outside content directory: {path}") from exc
 
     def _role_for(self, relative: str) -> str:
         if relative in self.config.summary_documents:
@@ -303,6 +316,7 @@ def load_project_config(root: str | Path) -> ProjectConfig:
     if not path.exists():
         return ProjectConfig()
     data = json.loads(path.read_text(encoding="utf-8"))
+    content_dir = str(data.get("content_dir", "documents"))
     summary_documents = tuple(str(item) for item in data.get("summary_documents", ()))
     edges = tuple(
         DependencyEdge(
@@ -313,7 +327,11 @@ def load_project_config(root: str | Path) -> ProjectConfig:
         for item in data.get("edges", ())
         if item.get("source") and item.get("target")
     )
-    return ProjectConfig(summary_documents=summary_documents, edges=edges)
+    return ProjectConfig(
+        content_dir=content_dir,
+        summary_documents=summary_documents,
+        edges=edges,
+    )
 
 
 def detect_summary_documents(documents: Sequence[Document]) -> list[str]:

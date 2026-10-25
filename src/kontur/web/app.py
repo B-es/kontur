@@ -20,9 +20,14 @@ TEMPLATES_DIR = WEB_DIR / "templates"
 STATIC_DIR = WEB_DIR / "static"
 
 
-def create_app(root: str | Path, *, db_path: str | Path | None = None) -> FastAPI:
+def create_app(
+    root: str | Path,
+    *,
+    content_dir: str | None = "documents",
+    db_path: str | Path | None = None,
+) -> FastAPI:
     app = FastAPI(title="Контур: содержание работы", version="0.1.0")
-    project = ContentProject(root, db_path=db_path)
+    project = ContentProject(root, content_dir=content_dir, db_path=db_path)
     app.state.project = project
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
@@ -34,6 +39,7 @@ def create_app(root: str | Path, *, db_path: str | Path | None = None) -> FastAP
 
     def render(request: Request, name: str, **context: object) -> HTMLResponse:
         context.setdefault("stats", project.stats())
+        context.setdefault("content_dir", project.content_dir)
         context.setdefault("message", request.query_params.get("message", ""))
         return templates.TemplateResponse(request, name, context)
 

@@ -6,7 +6,9 @@ from kontur.cli import main
 
 
 def _write(root: Path, name: str, content: str) -> None:
-    (root / name).write_text(content, encoding="utf-8")
+    path = root / "documents" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
 
 
 def test_content_scan_cli_reports_candidate(tmp_path: Path, capsys) -> None:

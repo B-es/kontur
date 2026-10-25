@@ -14,7 +14,7 @@
 
 <form class="panel editor" method="post" action="{{ '/documents/new' if is_new else '/documents/' + (path|urlquote) + '/edit' }}">
   {% if is_new %}
-  <label>Путь относительно корня проекта
+  <label>Путь внутри папки <code>{{ content_dir }}</code>
     <input name="path" value="" placeholder="глава-1.md" required>
   </label>
   {% endif %}

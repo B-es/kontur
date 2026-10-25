@@ -8,7 +8,7 @@ from kontur.content.service import ContentProject
 
 
 def _write(root: Path, name: str, content: str) -> None:
-    path = root / name
+    path = root / "documents" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
 
@@ -26,7 +26,7 @@ def test_scan_then_save_confirm_and_impact(tmp_path: Path) -> None:
 
     saved = project.save_document("chapter.md", "# Глава\n\nТочность метода 0.90.\n")
     assert saved.created is False
-    assert (tmp_path / "chapter.md").read_text(encoding="utf-8") == "# Глава\n\nТочность метода 0.90.\n"
+    assert (tmp_path / "documents" / "chapter.md").read_text(encoding="utf-8") == "# Глава\n\nТочность метода 0.90.\n"
     assert len(saved.changes) == 1
     change = saved.changes[0]
     assert change.change_type == "result_changed"
@@ -80,6 +80,19 @@ def test_unsupported_extension_is_rejected(tmp_path: Path) -> None:
     project = ContentProject(tmp_path)
     with pytest.raises(ValueError):
         project.save_document("chapter.txt", "текст")
+
+
+def test_scan_ignores_readme_and_test_junk(tmp_path: Path) -> None:
+    (tmp_path / "README.md").write_text("# README\n", encoding="utf-8")
+    junk_dir = tmp_path / "tests" / "_tmp"
+    junk_dir.mkdir(parents=True)
+    (junk_dir / "junk.md").write_text("# junk\n", encoding="utf-8")
+    _write(tmp_path, "intro.md", "# Введение\n\nКратко.\n")
+
+    project = ContentProject(tmp_path)
+    scan = project.scan()
+    assert scan.indexed == 1
+    assert [document.path for document in project.list_documents()] == ["intro.md"]
 
 
 def test_resolve_impact(tmp_path: Path) -> None:
