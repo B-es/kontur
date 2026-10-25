@@ -51,6 +51,15 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\kontur conform --ocel out\w1\ocel.json --model src\kontur\data\normative_commit_only.json
 ```
 
+Если venv создать нельзя (например, песочница блокирует временные каталоги),
+запускайте без установки из корня проекта:
+
+```powershell
+$env:PYTHONPATH = "src"
+py -3.12 -m kontur extract --repo C:\path\to\repo --out out\w1 --work-id w1 --title "Курсовая работа"
+py -3.12 -m kontur conform --ocel out\w1\ocel.json --out out\w1\conformance.json
+```
+
 `extract` создаёт:
 
 | Файл | Назначение |
