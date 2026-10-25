@@ -1,0 +1,68 @@
+{
+  "id": "normative-development-v1",
+  "version": "0.1.0",
+  "description": "Minimal normative development process: at least one commit, a review, then a merge. The model is intentionally small; it is the first executable version of the OCPN from chapter 2.",
+  "places": ["p_start", "p_dev", "p_review", "p_done"],
+  "initial_marking": {"p_start": 1},
+  "final_marking": {"p_done": 1},
+  "weights": {
+    "order": 0.8,
+    "missing": 1.0,
+    "deadline": 0.6,
+    "iteration": 0.2,
+    "beta": 0.25,
+    "delta": 0.2
+  },
+  "transitions": [
+    {
+      "id": "t_start_commit",
+      "label": "commit",
+      "consumes": {"p_start": 1},
+      "produces": {"p_dev": 1},
+      "mandatory": true,
+      "violation_class": "missing",
+      "variables": [
+        {"name": "v_work", "object_type": "work", "qualifier": "relates_to_work"},
+        {"name": "v_student", "object_type": "student", "qualifier": "author"}
+      ]
+    },
+    {
+      "id": "t_more_commit",
+      "label": "commit",
+      "consumes": {"p_dev": 1},
+      "produces": {"p_dev": 1},
+      "mandatory": false,
+      "violation_class": "iteration",
+      "variables": [
+        {"name": "v_work", "object_type": "work", "qualifier": "relates_to_work"},
+        {"name": "v_student", "object_type": "student", "qualifier": "author"}
+      ]
+    },
+    {
+      "id": "t_review",
+      "label": "review_submit",
+      "consumes": {"p_dev": 1},
+      "produces": {"p_review": 1},
+      "mandatory": true,
+      "violation_class": "missing",
+      "variables": [
+        {"name": "v_work", "object_type": "work", "qualifier": "relates_to_work"},
+        {"name": "v_review", "object_type": "review", "qualifier": "review"}
+      ],
+      "guard": [
+        {"var": "v_review", "attribute": "verdict", "op": "eq", "value": "approved"}
+      ]
+    },
+    {
+      "id": "t_merge",
+      "label": "pr_merge",
+      "consumes": {"p_review": 1},
+      "produces": {"p_done": 1},
+      "mandatory": true,
+      "violation_class": "missing",
+      "variables": [
+        {"name": "v_work", "object_type": "work", "qualifier": "relates_to_work"}
+      ]
+    }
+  ]
+}

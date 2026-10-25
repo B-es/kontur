@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from collections import Counter
@@ -10,8 +11,18 @@ from pathlib import Path
 
 from . import __version__
 from .adapters.sqlite_store import SqliteStore
+from .domain.normative import (
+    NormativeModel,
+    load_builtin_model,
+    resolve_work_id,
+)
 from .domain.ocel import OcelLog
 from .domain.work import WORK_KINDS, WorkSpec
+from .pipeline.conformance import (
+    ConformanceResult,
+    conform_log,
+    conform_work,
+)
 from .pipeline.extract import extract_repository
 from .pipeline.quality import build_quality_report, write_quality_report
 from .pipeline.validate import has_errors, validate_log
@@ -121,6 +132,60 @@ def _cmd_info(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_conformance(result: ConformanceResult) -> None:
+    print(f"work:            {result.work_id}")
+    print(f"model:           {result.model_id}")
+    print(f"trace:           {result.trace_length} event(s)")
+    print(f"fitness:         {result.fitness:.4f}")
+    print(f"cost:            {result.cost:.2f} / {result.c0:.2f}")
+    print(f"deviations:      {len(result.deviations)}")
+    for step in result.deviations:
+        if step.kind == "log":
+            subject = f"event {step.event_id} ({step.event_type})"
+        else:
+            subject = f"transition {step.transition_id} ({step.transition_label or 'tau'})"
+        print(
+            f"  {step.kind:5s} {subject} "
+            f"class={step.violation_class} cost={step.cost:.2f}"
+        )
+
+
+def _cmd_conform(args: argparse.Namespace) -> int:
+    log = OcelLog.read(args.ocel)
+    model = (
+        NormativeModel.read(args.model)
+        if args.model
+        else load_builtin_model()
+    )
+    if args.work_id:
+        work_id = resolve_work_id(log, args.work_id)
+        results = (conform_work(log, work_id, model),)
+    else:
+        results = conform_log(log, model)
+
+    for result in results:
+        _print_conformance(result)
+
+    if args.out:
+        payload = {
+            "model": model.id,
+            "results": [result.to_dict() for result in results],
+        }
+        output_path = Path(args.out)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with output_path.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(
+                json.dumps(
+                    payload,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    indent=2,
+                )
+                + "\n"
+            )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="kontur",
@@ -158,6 +223,28 @@ def build_parser() -> argparse.ArgumentParser:
     info = subparsers.add_parser("info", help="summarize an OCEL JSON file")
     info.add_argument("--ocel", required=True, help="path to ocel.json")
     info.set_defaults(func=_cmd_info)
+
+    conform = subparsers.add_parser(
+        "conform",
+        help="align work traces against a normative OCPN model",
+    )
+    conform.add_argument("--ocel", required=True, help="path to ocel.json")
+    conform.add_argument(
+        "--model",
+        default=None,
+        help="path to a normative model JSON (default: built-in development model)",
+    )
+    conform.add_argument(
+        "--work-id",
+        default=None,
+        help="work object id or stable key (default: all works)",
+    )
+    conform.add_argument(
+        "--out",
+        default=None,
+        help="optional path for a JSON conformance report",
+    )
+    conform.set_defaults(func=_cmd_conform)
 
     return parser
 

@@ -100,6 +100,40 @@ def test_extract_is_byte_identical_across_runs(tmp_path: Path) -> None:
     assert (first / "ocel.xes").read_bytes() == (second / "ocel.xes").read_bytes()
 
 
+def test_extract_then_conform(tmp_path: Path, capsys) -> None:
+    repo = _repo(tmp_path)
+    out = tmp_path / "out"
+    assert main(["extract", "--repo", str(repo), "--out", str(out), "--work-id", "w1"]) == 0
+
+    commit_only = (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "kontur"
+        / "data"
+        / "normative_commit_only.json"
+    )
+    assert (
+        main(
+            [
+                "conform",
+                "--ocel",
+                str(out / "ocel.json"),
+                "--model",
+                str(commit_only),
+            ]
+        )
+        == 0
+    )
+    assert "fitness:         1.0000" in capsys.readouterr().out
+
+    # The full model has no review/merge events in a Git-only log, so it must
+    # report deviations rather than fail.
+    assert main(["conform", "--ocel", str(out / "ocel.json")]) == 0
+    full_output = capsys.readouterr().out
+    assert "deviations:" in full_output
+    assert "fitness:" in full_output
+
+
 def test_extract_missing_repository_fails(tmp_path: Path) -> None:
     with pytest.raises(GitSourceError):
         main(

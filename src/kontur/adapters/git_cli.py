@@ -34,6 +34,14 @@ class GitCliSource:
         result = self._run(["rev-parse", "--git-dir"], check=False)
         if result.returncode != 0:
             raise GitSourceError(f"not a Git repository: {self.repo}")
+        top = self._run(["rev-parse", "--show-toplevel"], check=False)
+        if top.returncode != 0:
+            raise GitSourceError(f"not a Git repository: {self.repo}")
+        top_level = Path(top.stdout.decode("utf-8", errors="replace").strip()).resolve()
+        if top_level != self.repo:
+            raise GitSourceError(
+                f"not a repository root: {self.repo} (repository root is {top_level})"
+            )
 
     def _run(self, args: list[str], check: bool = True) -> subprocess.CompletedProcess[bytes]:
         try:
