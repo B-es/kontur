@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Воздействия · Контур{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Воздействия</h1>
+    <p class="muted">Что нужно проверить после подтверждённых семантических изменений.</p>
+  </div>
+  <form class="filters" method="get" action="/impacts">
+    <select name="status">
+      <option value="open" {{ "selected" if status == "open" else "" }}>открытые</option>
+      <option value="all" {{ "selected" if status == "all" else "" }}>все</option>
+      <option value="resolved" {{ "selected" if status == "resolved" else "" }}>закрытые</option>
+      <option value="dismissed" {{ "selected" if status == "dismissed" else "" }}>отклонённые</option>
+    </select>
+    <button type="submit">Показать</button>
+  </form>
+</section>
+
+<section class="panel">
+{% if impacts %}
+<table>
+  <thead><tr><th>Цель</th><th>Изменение</th><th>Связь</th><th>Важность</th><th>Приоритет</th><th>Причина</th><th>Рекомендация</th><th>Статус</th><th></th></tr></thead>
+  <tbody>
+  {% for impact in impacts %}
+    <tr>
+      <td><a href="/documents/{{ impact.target_path|urlquote }}">{{ impact.target_path }}</a><br><span class="muted">{{ impact.target_heading }}</span></td>
+      <td><a href="/changes/{{ impact.change_id }}">#{{ impact.change_id }}</a></td>
+      <td>{{ impact.relation }}</td>
+      <td><span class="tag sev-{{ impact.severity }}">{{ impact.severity_label }}</span></td>
+      <td>{{ impact.priority }}</td>
+      <td>{{ impact.reason }}</td>
+      <td>{{ impact.recommendation }}</td>
+      <td>{{ impact.status_label }}</td>
+      <td>
+        {% if impact.status == "open" %}
+        <form method="post" action="/impacts/{{ impact.id }}/resolve"><button type="submit">Закрыть</button></form>
+        <form method="post" action="/impacts/{{ impact.id }}/dismiss"><button type="submit">Не нужно</button></form>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+  <p class="muted">Воздействий нет.</p>
+{% endif %}
+</section>
+{% endblock %}

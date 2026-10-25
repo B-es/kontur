@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .pytest-cache-files-*/
 .tmp-git-test/
+.tmp-content-demo/
 tests/_tmp/
 test-tmp/
 .pytest-tmp/

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Изменения · Контур{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Изменения</h1>
+    <p class="muted">Кандидаты семантического diff. Воздействия создаются только после подтверждения человеком.</p>
+  </div>
+  <form class="filters" method="get" action="/changes">
+    <select name="status">
+      <option value="" {{ "selected" if not status else "" }}>все статусы</option>
+      <option value="pending" {{ "selected" if status == "pending" else "" }}>на подтверждении</option>
+      <option value="confirmed" {{ "selected" if status == "confirmed" else "" }}>подтверждённые</option>
+      <option value="rejected" {{ "selected" if status == "rejected" else "" }}>отклонённые</option>
+    </select>
+    {% if doc_path %}<input type="hidden" name="doc" value="{{ doc_path }}">{% endif %}
+    <button type="submit">Показать</button>
+  </form>
+</section>
+
+<section class="panel">
+{% if changes %}
+<table>
+  <thead><tr><th>#</th><th>Документ</th><th>Блок</th><th>Тип</th><th>Важность</th><th>Уверенность</th><th>Статус</th><th>Кратко</th></tr></thead>
+  <tbody>
+  {% for change in changes %}
+    <tr>
+      <td><a href="/changes/{{ change.id }}">{{ change.id }}</a></td>
+      <td>{{ change.doc_path }}</td>
+      <td>{{ change.heading_path }}</td>
+      <td>{{ change.type_label }}</td>
+      <td><span class="tag sev-{{ change.severity }}">{{ change.severity_label }}</span></td>
+      <td>{{ "%.0f"|format(change.confidence * 100) }}%</td>
+      <td>{{ change.status_label }}</td>
+      <td>{{ change.summary }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+  <p class="muted">Нет изменений с такими условиями.</p>
+{% endif %}
+</section>
+{% endblock %}

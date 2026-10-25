@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from kontur.content.service import ContentProject
+
+
+def _write(root: Path, name: str, content: str) -> None:
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def test_scan_then_save_confirm_and_impact(tmp_path: Path) -> None:
+    _write(tmp_path, "intro.md", "# Введение\n\nКратко о работе.\n")
+    _write(tmp_path, "chapter.md", "# Глава\n\nТочность метода 0.80.\n")
+    project = ContentProject(tmp_path)
+
+    scan = project.scan()
+    assert scan.indexed == 2
+    assert scan.updated == 0
+    assert project.store.count_documents() == 2
+    assert project.summary_documents() == ["intro.md"]
+
+    saved = project.save_document("chapter.md", "# Глава\n\nТочность метода 0.90.\n")
+    assert saved.created is False
+    assert (tmp_path / "chapter.md").read_text(encoding="utf-8") == "# Глава\n\nТочность метода 0.90.\n"
+    assert len(saved.changes) == 1
+    change = saved.changes[0]
+    assert change.change_type == "result_changed"
+    assert change.status == "pending"
+
+    confirmed, impacts = project.decide_change(change.id, "confirmed")
+    assert confirmed.status == "confirmed"
+    assert len(impacts) == 1
+    assert impacts[0].target_path == "intro.md"
+    assert impacts[0].relation == "summarizes"
+    assert project.store.count_changes("pending") == 0
+    assert len(project.list_impacts(status="open")) == 1
+
+    with pytest.raises(KeyError):
+        project.decide_change(change.id, "confirmed")
+
+
+def test_rejected_change_creates_no_impact(tmp_path: Path) -> None:
+    _write(tmp_path, "intro.md", "# Введение\n\nКратко.\n")
+    _write(tmp_path, "chapter.md", "# Глава\n\nПервая формулировка.\n")
+    project = ContentProject(tmp_path)
+    project.scan()
+
+    saved = project.save_document("chapter.md", "# Глава\n\nСовсем другая формулировка.\n")
+    change = saved.changes[0]
+    rejected, impacts = project.decide_change(change.id, "rejected")
+    assert rejected.status == "rejected"
+    assert impacts == ()
+    assert project.list_impacts(status="all") == []
+
+
+def test_unchanged_save_is_idempotent(tmp_path: Path) -> None:
+    _write(tmp_path, "chapter.md", "# Глава\n\nТекст.\n")
+    project = ContentProject(tmp_path)
+    project.scan()
+    result = project.save_document("chapter.md", "# Глава\n\nТекст.\n")
+    assert result.changes == ()
+    assert result.created is False
+    assert project.store.count_changes() == 0
+
+
+def test_new_document_has_no_candidates(tmp_path: Path) -> None:
+    project = ContentProject(tmp_path)
+    result = project.save_document("chapter.md", "# Глава\n\nТекст.\n")
+    assert result.created is True
+    assert result.changes == ()
+    assert project.store.count_documents() == 1
+
+
+def test_unsupported_extension_is_rejected(tmp_path: Path) -> None:
+    project = ContentProject(tmp_path)
+    with pytest.raises(ValueError):
+        project.save_document("chapter.txt", "текст")
+
+
+def test_resolve_impact(tmp_path: Path) -> None:
+    _write(tmp_path, "intro.md", "# Введение\n")
+    _write(tmp_path, "chapter.md", "# Глава\n\nСтарое.\n")
+    project = ContentProject(tmp_path)
+    project.scan()
+    change = project.save_document("chapter.md", "# Глава\n\nНовое.\n").changes[0]
+    _, impacts = project.decide_change(change.id, "confirmed")
+    resolved = project.resolve_impact(impacts[0].id)
+    assert resolved.status == "resolved"
+    assert project.list_impacts(status="open") == []

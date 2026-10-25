@@ -1,0 +1,219 @@
+"""FastAPI web interface for the Markdown content layer."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from ..content.agents.runtime import AgentRuntime
+from ..content.model import CHANGE_TYPE_LABELS, SEVERITY_LABELS, STATUS_LABELS
+from ..content.parser import parse_markdown
+from ..content.service import ContentProject
+
+WEB_DIR = Path(__file__).resolve().parent
+TEMPLATES_DIR = WEB_DIR / "templates"
+STATIC_DIR = WEB_DIR / "static"
+
+
+def create_app(root: str | Path, *, db_path: str | Path | None = None) -> FastAPI:
+    app = FastAPI(title="Контур: содержание работы", version="0.1.0")
+    project = ContentProject(root, db_path=db_path)
+    app.state.project = project
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+    templates.env.filters["type_label"] = lambda value: CHANGE_TYPE_LABELS.get(value, value)
+    templates.env.filters["severity_label"] = lambda value: SEVERITY_LABELS.get(value, value)
+    templates.env.filters["status_label"] = lambda value: STATUS_LABELS.get(value, value)
+    templates.env.filters["basename"] = lambda value: Path(value).name
+    templates.env.filters["urlquote"] = lambda value: quote(str(value), safe="/")
+
+    def render(request: Request, name: str, **context: object) -> HTMLResponse:
+        context.setdefault("stats", project.stats())
+        context.setdefault("message", request.query_params.get("message", ""))
+        return templates.TemplateResponse(request, name, context)
+
+    @app.get("/", response_class=HTMLResponse)
+    def index(request: Request):
+        return render(
+            request,
+            "index.html",
+            documents=project.list_documents(),
+            pending=project.list_changes(status="pending", limit=10),
+            impacts=project.list_impacts(status="open"),
+            agent_messages=project.store.list_agent_messages(limit=6),
+        )
+
+    @app.get("/documents", response_class=HTMLResponse)
+    def documents(request: Request):
+        return render(request, "documents.html", documents=project.list_documents())
+
+    @app.get("/documents/new", response_class=HTMLResponse)
+    def new_document(request: Request):
+        return render(
+            request,
+            "edit.html",
+            path="",
+            content="# Новый документ\n\n",
+            is_new=True,
+        )
+
+    @app.post("/documents/new")
+    def create_document(
+        path: str = Form(...),
+        content: str = Form(...),
+    ):
+        try:
+            result = project.save_document(path.strip(), content)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        target = f"/documents/{quote(result.document.path, safe='/')}"
+        return RedirectResponse(target + "?message=Документ+создан", status_code=303)
+
+    @app.get("/documents/{path:path}/edit", response_class=HTMLResponse)
+    def edit_document(request: Request, path: str):
+        document = project.get_document(path)
+        if document is None:
+            raise HTTPException(status_code=404, detail="Документ не найден")
+        return render(
+            request,
+            "edit.html",
+            path=document.path,
+            content=document.content,
+            is_new=False,
+        )
+
+    @app.post("/documents/{path:path}/edit")
+    def save_document(path: str, content: str = Form(...)):
+        try:
+            result = project.save_document(path, content)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if result.changes:
+            target = "/changes?status=pending"
+            message = f"Сохранено; кандидатов изменений: {len(result.changes)}"
+        else:
+            target = f"/documents/{quote(result.document.path, safe='/')}"
+            message = "Сохранено; семантических изменений нет"
+        return RedirectResponse(
+            target + "?message=" + quote(message),
+            status_code=303,
+        )
+
+    @app.get("/documents/{path:path}", response_class=HTMLResponse)
+    def document(request: Request, path: str):
+        item = project.get_document(path)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Документ не найден")
+        parsed = parse_markdown(item.content, item.path)
+        return render(
+            request,
+            "document.html",
+            document=item,
+            rendered=project.registry.render(item.path, item.content),
+            outline=parsed.headings,
+            changes=project.store.list_changes(doc_path=item.path, limit=50),
+        )
+
+    @app.get("/changes", response_class=HTMLResponse)
+    def changes(request: Request):
+        status = request.query_params.get("status") or None
+        doc_path = request.query_params.get("doc") or None
+        return render(
+            request,
+            "changes.html",
+            changes=project.store.list_changes(status=status, doc_path=doc_path, limit=300),
+            status=status or "",
+            doc_path=doc_path or "",
+        )
+
+    @app.get("/changes/{change_id}", response_class=HTMLResponse)
+    def change(request: Request, change_id: int):
+        item = project.store.get_change(change_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Изменение не найдено")
+        return render(
+            request,
+            "change.html",
+            change=item,
+            impacts=project.store.list_impacts(change_id=change_id),
+        )
+
+    @app.post("/changes/{change_id}/confirm")
+    def confirm_change(change_id: int):
+        try:
+            change, impacts = project.decide_change(change_id, "confirmed")
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Изменение не найдено") from exc
+        message = f"Подтверждено; создано воздействий: {len(impacts)}"
+        return RedirectResponse(
+            f"/changes/{change_id}?message={quote(message)}", status_code=303
+        )
+
+    @app.post("/changes/{change_id}/reject")
+    def reject_change(change_id: int):
+        try:
+            project.decide_change(change_id, "rejected")
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Изменение не найдено") from exc
+        return RedirectResponse(
+            f"/changes/{change_id}?message={quote('Изменение отклонено')}",
+            status_code=303,
+        )
+
+    @app.get("/impacts", response_class=HTMLResponse)
+    def impacts(request: Request):
+        status = request.query_params.get("status") or "open"
+        items = project.list_impacts(status=None if status == "all" else status)
+        return render(request, "impacts.html", impacts=items, status=status)
+
+    @app.post("/impacts/{impact_id}/resolve")
+    def resolve_impact(impact_id: int):
+        try:
+            project.resolve_impact(impact_id, "resolved")
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Воздействие не найдено") from exc
+        return RedirectResponse("/impacts?message=Воздействие+закрыто", status_code=303)
+
+    @app.post("/impacts/{impact_id}/dismiss")
+    def dismiss_impact(impact_id: int):
+        try:
+            project.resolve_impact(impact_id, "dismissed")
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Воздействие не найдено") from exc
+        return RedirectResponse("/impacts?message=Воздействие+отклонено", status_code=303)
+
+    @app.get("/agents", response_class=HTMLResponse)
+    def agents(request: Request):
+        return render(
+            request,
+            "agents.html",
+            messages=project.store.list_agent_messages(limit=50),
+        )
+
+    @app.post("/agents/run")
+    def run_agents():
+        result = AgentRuntime(project).run()
+        return RedirectResponse(
+            f"/agents?message={quote('Агенты выполнили цикл: ' + result.run_id)}",
+            status_code=303,
+        )
+
+    @app.post("/scan")
+    def scan():
+        result = project.scan()
+        message = (
+            f"Проиндексировано: {result.indexed}; обновлено: {result.updated}; "
+            f"без изменений: {result.unchanged}; кандидатов: {len(result.changes)}"
+        )
+        return RedirectResponse("/?message=" + quote(message), status_code=303)
+
+    @app.get("/health")
+    def health():
+        return {"status": "ok", "documents": project.store.count_documents()}
+
+    return app

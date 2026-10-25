@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Обзор · Контур{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <h1>Содержание работы под контролем</h1>
+    <p>Семантический diff по блокам Markdown, подтверждение человеком и граф воздействий
+      на введение, сводку и связанные разделы.</p>
+  </div>
+  <form method="post" action="/scan">
+    <button class="primary" type="submit">Пересканировать папку</button>
+  </form>
+</section>
+
+<section class="cards">
+  <div class="card"><b>{{ stats.documents }}</b><span>документов</span></div>
+  <div class="card"><b class="warn">{{ stats.pending_changes }}</b><span>кандидатов</span></div>
+  <div class="card"><b class="ok">{{ stats.confirmed_changes }}</b><span>подтверждено</span></div>
+  <div class="card"><b class="danger">{{ stats.open_impacts }}</b><span>открытых воздействий</span></div>
+</section>
+
+<div class="grid-2">
+  <section class="panel">
+    <div class="panel-head"><h2>Документы</h2><a href="/documents">все →</a></div>
+    {% if documents %}
+    <table>
+      <thead><tr><th>Путь</th><th>Роль</th><th>Версия</th></tr></thead>
+      <tbody>
+      {% for document in documents %}
+        <tr>
+          <td><a href="/documents/{{ document.path|urlquote }}">{{ document.path }}</a></td>
+          <td>{{ "сводка" if document.role == "summary" else "текст" }}</td>
+          <td>v{{ document.version }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <p class="muted">Пока нет документов. Нажмите «Пересканировать папку» или создайте документ.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Ждут подтверждения</h2><a href="/changes?status=pending">все →</a></div>
+    {% if pending %}
+      <ul class="list">
+      {% for change in pending %}
+        <li>
+          <a href="/changes/{{ change.id }}">{{ change.heading_path }}</a>
+          <span class="tag sev-{{ change.severity }}">{{ change.type_label }}</span>
+          <p class="muted">{{ change.doc_path }} · {{ change.summary }}</p>
+        </li>
+      {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">Нет кандидатов. Сохраните изменённый Markdown, чтобы запустить diff.</p>
+    {% endif %}
+  </section>
+</div>
+
+<div class="grid-2">
+  <section class="panel">
+    <div class="panel-head"><h2>Открытые воздействия</h2><a href="/impacts">все →</a></div>
+    {% if impacts %}
+      <ul class="list">
+      {% for impact in impacts[:6] %}
+        <li>
+          <b>{{ impact.target_path }}</b>
+          <span class="tag sev-{{ impact.severity }}">{{ impact.severity_label }}</span>
+          <p class="muted">{{ impact.reason }}</p>
+        </li>
+      {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">Воздействий нет: подтверждённые изменения не затронули другие документы.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Агенты</h2><a href="/agents">журнал →</a></div>
+    {% if agent_messages %}
+      <ul class="list messages">
+      {% for message in agent_messages %}
+        <li><span class="tag">{{ message.agent }}</span> {{ message.message }}</li>
+      {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">Агенты ещё не запускались. Подтвердите изменение и запустите цикл.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,244 @@
+"""Domain model for the content layer.
+
+The content layer is deliberately separate from the Git/OCEL pipeline.  A
+document is parsed into stable text blocks; a change is a *candidate* semantic
+change that a human must confirm before it can create impacts.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+ChangeType = Literal[
+    "cosmetic",
+    "clarification",
+    "claim_changed",
+    "result_changed",
+    "scope_changed",
+    "terminology_changed",
+    "structural",
+]
+Severity = Literal["low", "medium", "high"]
+ChangeStatus = Literal["pending", "confirmed", "rejected"]
+ImpactStatus = Literal["open", "resolved", "dismissed"]
+DocumentRole = Literal["summary", "body"]
+
+CHANGE_TYPES: tuple[str, ...] = (
+    "cosmetic",
+    "clarification",
+    "claim_changed",
+    "result_changed",
+    "scope_changed",
+    "terminology_changed",
+    "structural",
+)
+SEVERITIES: tuple[str, ...] = ("low", "medium", "high")
+CHANGE_STATUSES: tuple[str, ...] = ("pending", "confirmed", "rejected")
+IMPACT_STATUSES: tuple[str, ...] = ("open", "resolved", "dismissed")
+
+CHANGE_TYPE_LABELS: dict[str, str] = {
+    "cosmetic": "Косметическая правка",
+    "clarification": "Уточнение",
+    "claim_changed": "Изменено утверждение",
+    "result_changed": "Изменён результат",
+    "scope_changed": "Изменена область/условия",
+    "terminology_changed": "Изменена терминология",
+    "structural": "Структурное изменение",
+}
+
+SEVERITY_LABELS: dict[str, str] = {
+    "low": "низкая",
+    "medium": "средняя",
+    "high": "высокая",
+}
+
+STATUS_LABELS: dict[str, str] = {
+    "pending": "на подтверждении",
+    "confirmed": "подтверждено",
+    "rejected": "отклонено",
+    "open": "открыто",
+    "resolved": "закрыто",
+    "dismissed": "отклонено",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Block:
+    """One structural unit of a document."""
+
+    key: str
+    kind: str
+    text: str
+    heading_path: tuple[str, ...]
+    ordinal: int
+    start_line: int
+    end_line: int
+    level: int | None = None
+
+    @property
+    def heading_label(self) -> str:
+        return " / ".join(self.heading_path) if self.heading_path else "Без заголовка"
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedDocument:
+    title: str
+    blocks: tuple[Block, ...]
+    headings: tuple[Block, ...]
+
+    @property
+    def outline(self) -> tuple[Block, ...]:
+        return self.headings
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentTypeInfo:
+    """A registered document type, used by the web layer for file filters."""
+
+    name: str
+    extensions: tuple[str, ...]
+    editor: str = "markdown"
+
+
+@dataclass(frozen=True, slots=True)
+class Document:
+    path: str
+    title: str
+    role: DocumentRole
+    content: str
+    version: int
+    content_hash: str
+    updated_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeDraft:
+    doc_path: str
+    block_key: str
+    heading_path: str
+    change_type: ChangeType
+    severity: Severity
+    summary: str
+    old_text: str
+    new_text: str
+    confidence: float
+
+
+@dataclass(frozen=True, slots=True)
+class Change:
+    id: int
+    doc_path: str
+    block_key: str
+    heading_path: str
+    change_type: str
+    severity: str
+    summary: str
+    old_text: str
+    new_text: str
+    confidence: float
+    status: ChangeStatus
+    source_version: int
+    target_version: int
+    created_at: str
+    decided_at: str | None = None
+
+    @property
+    def type_label(self) -> str:
+        return CHANGE_TYPE_LABELS.get(self.change_type, self.change_type)
+
+    @property
+    def severity_label(self) -> str:
+        return SEVERITY_LABELS.get(self.severity, self.severity)
+
+    @property
+    def status_label(self) -> str:
+        return STATUS_LABELS.get(self.status, self.status)
+
+
+@dataclass(frozen=True, slots=True)
+class Impact:
+    id: int
+    change_id: int
+    target_path: str
+    target_heading: str
+    relation: str
+    reason: str
+    recommendation: str
+    severity: str
+    priority: int
+    status: ImpactStatus
+    created_at: str
+    resolved_at: str | None = None
+
+    @property
+    def severity_label(self) -> str:
+        return SEVERITY_LABELS.get(self.severity, self.severity)
+
+    @property
+    def status_label(self) -> str:
+        return STATUS_LABELS.get(self.status, self.status)
+
+
+@dataclass(frozen=True, slots=True)
+class ImpactDraft:
+    target_path: str
+    target_heading: str
+    relation: str
+    reason: str
+    recommendation: str
+    severity: Severity
+    priority: int
+
+
+@dataclass(frozen=True, slots=True)
+class AgentMessage:
+    id: int
+    agent: str
+    role: str
+    kind: str
+    message: str
+    created_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class AgentMessageDraft:
+    agent: str
+    role: str
+    kind: str
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class AgentRunResult:
+    run_id: str
+    messages: tuple[AgentMessageDraft, ...]
+    summary: str
+
+
+@dataclass(frozen=True, slots=True)
+class ScanResult:
+    indexed: int = 0
+    updated: int = 0
+    unchanged: int = 0
+    changes: tuple[Change, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True, slots=True)
+class SaveResult:
+    document: Document
+    changes: tuple[Change, ...]
+    created: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class DependencyEdge:
+    source: str
+    target: str
+    relation: str = "summarizes"
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectConfig:
+    summary_documents: tuple[str, ...] = ()
+    edges: tuple[DependencyEdge, ...] = ()

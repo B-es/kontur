@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Агенты · Контур{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Агенты</h1>
+    <p class="muted">Аналитик, агент воздействий, советник, координатор и нотификатор.
+      Они читают только подтверждённые изменения и открытые воздействия.</p>
+  </div>
+  <form method="post" action="/agents/run">
+    <button class="primary" type="submit">Запустить цикл</button>
+  </form>
+</section>
+
+<section class="panel">
+{% if messages %}
+<ul class="agent-feed">
+  {% for message in messages %}
+  <li>
+    <div class="agent-head">
+      <span class="tag">{{ message.agent }}</span>
+      <span class="muted">{{ message.kind }} · {{ message.created_at }}</span>
+    </div>
+    <p>{{ message.message }}</p>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+  <p class="muted">Журнал пуст. Запустите цикл после подтверждения хотя бы одного изменения.</p>
+{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{{ document.title }} · Контур{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="crumbs"><a href="/documents">Документы</a> / {{ document.path }}</p>
+    <h1>{{ document.title }}</h1>
+    <p class="muted">
+      {{ document.path }} · v{{ document.version }} · обновлён {{ document.updated_at }}
+      · {{ "сводка" if document.role == "summary" else "основной текст" }}
+    </p>
+  </div>
+  <div class="actions">
+    <a class="button" href="/documents/{{ document.path|urlquote }}/edit">Редактировать</a>
+    <a class="button" href="/changes?doc={{ document.path|urlquote }}">Изменения</a>
+  </div>
+</section>
+
+<div class="reader-layout">
+  <aside class="panel outline">
+    <h2>Структура</h2>
+    {% if outline %}
+      <ul>
+      {% for heading in outline %}
+        <li class="level-{{ heading.level }}">{{ heading.text }}</li>
+      {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">Заголовков нет.</p>
+    {% endif %}
+  </aside>
+
+  <article class="panel prose">
+    {{ rendered|safe }}
+  </article>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Изменения документа</h2><a href="/changes?doc={{ document.path|urlquote }}">все →</a></div>
+  {% if changes %}
+    <table>
+      <thead><tr><th>Блок</th><th>Тип</th><th>Важность</th><th>Статус</th><th>Кратко</th></tr></thead>
+      <tbody>
+      {% for change in changes %}
+        <tr>
+          <td><a href="/changes/{{ change.id }}">{{ change.heading_path }}</a></td>
+          <td>{{ change.type_label }}</td>
+          <td><span class="tag sev-{{ change.severity }}">{{ change.severity_label }}</span></td>
+          <td>{{ change.status_label }}</td>
+          <td>{{ change.summary }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">Изменений пока нет.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -9,13 +9,24 @@ description = "Kontur: object-centric fixation of the development history of edu
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Proprietary" }
-dependencies = []
+dependencies = [
+    "markdown-it-py>=3.0",
+]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",
     "mypy>=1.10",
+]
+web = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+]
+llm = [
+    "httpx>=0.27",
 ]
 
 [project.scripts]
@@ -25,7 +36,7 @@ kontur = "kontur.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-kontur = ["data/*.json"]
+kontur = ["data/*.json", "web/templates/*.html", "web/static/*.css"]
 
 [tool.ruff]
 line-length = 100

@@ -186,6 +186,35 @@ def _cmd_conform(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_web(args: argparse.Namespace) -> int:
+    try:
+        import uvicorn
+    except ImportError as exc:  # pragma: no cover - web extra is optional
+        raise SystemExit(
+            "web dependencies are missing; install them with "
+            "`py -3.12 -m pip install fastapi uvicorn jinja2 markdown-it-py python-multipart`"
+        ) from exc
+    from .web.app import create_app
+
+    app = create_app(args.root, db_path=args.db)
+    uvicorn.run(app, host=args.host, port=args.port)
+    return 0
+
+
+def _cmd_content_scan(args: argparse.Namespace) -> int:
+    from .content.service import ContentProject
+
+    project = ContentProject(args.root, db_path=args.db)
+    result = project.scan()
+    print(f"indexed:   {result.indexed}")
+    print(f"updated:   {result.updated}")
+    print(f"unchanged: {result.unchanged}")
+    print(f"changes:   {len(result.changes)}")
+    for change in result.changes:
+        print(f"  #{change.id} {change.doc_path} [{change.change_type}] {change.summary}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="kontur",
@@ -245,6 +274,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="optional path for a JSON conformance report",
     )
     conform.set_defaults(func=_cmd_conform)
+
+    web = subparsers.add_parser(
+        "web",
+        help="start the Markdown content web interface",
+    )
+    web.add_argument("--root", default=".", help="project root with Markdown files")
+    web.add_argument("--host", default="127.0.0.1", help="bind host")
+    web.add_argument("--port", type=int, default=8000, help="bind port")
+    web.add_argument("--db", default=None, help="optional content SQLite path")
+    web.set_defaults(func=_cmd_web)
+
+    content_scan = subparsers.add_parser(
+        "content-scan",
+        help="index Markdown files and create semantic change candidates",
+    )
+    content_scan.add_argument("--root", default=".", help="project root with Markdown files")
+    content_scan.add_argument("--db", default=None, help="optional content SQLite path")
+    content_scan.set_defaults(func=_cmd_content_scan)
 
     return parser
 

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Редактор · Контур{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="crumbs">
+      <a href="/documents">Документы</a> /
+      {% if is_new %}новый документ{% else %}{{ path }}{% endif %}
+    </p>
+    <h1>{{ "Новый документ" if is_new else "Редактор" }}</h1>
+    <p class="muted">При сохранении выполняется семантический diff; изменения ждут подтверждения.</p>
+  </div>
+</section>
+
+<form class="panel editor" method="post" action="{{ '/documents/new' if is_new else '/documents/' + (path|urlquote) + '/edit' }}">
+  {% if is_new %}
+  <label>Путь относительно корня проекта
+    <input name="path" value="" placeholder="глава-1.md" required>
+  </label>
+  {% endif %}
+  <label>Markdown
+    <textarea name="content" rows="24" spellcheck="false">{{ content }}</textarea>
+  </label>
+  <div class="actions">
+    <button class="primary" type="submit">Сохранить и найти изменения</button>
+    <a class="button" href="{{ '/documents' if is_new else '/documents/' + (path|urlquote) }}">Отмена</a>
+  </div>
+</form>
+{% endblock %}

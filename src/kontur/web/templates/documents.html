@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Документы · Контур{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div><h1>Документы</h1><p class="muted">Markdown-файлы проекта; тип можно расширить через registry.</p></div>
+  <a class="button primary" href="/documents/new">Новый документ</a>
+</section>
+
+<section class="panel">
+{% if documents %}
+<table>
+  <thead><tr><th>Путь</th><th>Заголовок</th><th>Роль</th><th>Версия</th><th>Обновлён</th><th></th></tr></thead>
+  <tbody>
+  {% for document in documents %}
+    <tr>
+      <td><a href="/documents/{{ document.path|urlquote }}">{{ document.path }}</a></td>
+      <td>{{ document.title }}</td>
+      <td>{{ "сводка" if document.role == "summary" else "текст" }}</td>
+      <td>v{{ document.version }}</td>
+      <td class="muted">{{ document.updated_at }}</td>
+      <td><a href="/documents/{{ document.path|urlquote }}/edit">редактировать</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+  <p class="muted">Документов нет. Создайте первый Markdown-файл.</p>
+{% endif %}
+</section>
+{% endblock %}
