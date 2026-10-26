@@ -330,18 +330,22 @@ class ContentProject:
             block = next((item for item in parsed.blocks if item.text == change.new_text), None)
 
         lines = document.content.splitlines()
-        replacement = change.old_text.splitlines() if change.old_text else []
+        raw_old = change.old_source or change.old_text
+        replacement = raw_old.splitlines() if raw_old else []
         if block is not None:
-            if change.new_text and block.text != change.new_text:
+            expected_new = change.new_source or change.new_text
+            actual_new = block.raw if change.new_source else block.text
+            if expected_new and actual_new != expected_new:
                 # The block changed again after this candidate was created;
                 # rolling it back would clobber a newer edit.
                 return False
-            if block.kind == "heading" and change.old_text:
+            if block.kind == "heading" and not change.old_source and change.old_text:
+                # Legacy candidate: old_text is normalised and has no '#'.
                 replacement = [("#" * (block.level or 1)) + " " + change.old_text]
             start = max(0, block.start_line - 1)
             end = max(start, block.end_line)
             lines[start:end] = replacement
-        elif change.old_text:
+        elif raw_old:
             # The block was deleted. Reinsert it after the matching heading, or
             # at the end when the heading itself is gone.
             insert_at = len(lines)

@@ -89,6 +89,15 @@ def test_diff_document_detects_semantic_change() -> None:
     assert drafts[0].doc_path == "chapter.md"
 
 
+def test_inserted_paragraph_does_not_shift_following_blocks() -> None:
+    old = "# Глава\n\nПервый абзац.\n\nВторой абзац.\n"
+    new = "# Глава\n\nПервый абзац.\n\n[Полезная ссылка](https://example.com)\n\nВторой абзац.\n"
+    drafts = diff_document(old, new, "chapter.md")
+    assert len(drafts) == 1
+    assert "Добавлен блок" in drafts[0].summary
+    assert "Полезная ссылка" in drafts[0].new_source
+
+
 def test_create_analyzer_defaults_to_heuristic(monkeypatch) -> None:
     monkeypatch.delenv("KONTUR_LLM_BASE_URL", raising=False)
     monkeypatch.delenv("KONTUR_LLM_MODEL", raising=False)

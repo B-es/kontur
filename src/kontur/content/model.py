@@ -81,6 +81,7 @@ class Block:
     start_line: int
     end_line: int
     level: int | None = None
+    raw: str = ""
 
     @property
     def heading_label(self) -> str:
@@ -129,6 +130,8 @@ class ChangeDraft:
     old_text: str
     new_text: str
     confidence: float
+    old_source: str = ""
+    new_source: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +151,8 @@ class Change:
     target_version: int
     created_at: str
     decided_at: str | None = None
+    old_source: str = ""
+    new_source: str = ""
 
     @property
     def type_label(self) -> str:

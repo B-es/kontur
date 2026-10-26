@@ -68,6 +68,7 @@ def parse_markdown(content: str, path: str | Path = "document.md") -> ParsedDocu
         level: int | None = None,
         path_override: tuple[str, ...] | None = None,
         section_id: int | None = None,
+        raw: str | None = None,
     ) -> Block:
         nonlocal ordinal
         path_value = heading_path() if path_override is None else path_override
@@ -77,6 +78,11 @@ def parse_markdown(content: str, path: str | Path = "document.md") -> ParsedDocu
         # Keys deliberately do not contain heading text: renaming a heading must
         # not turn every block below it into an unrelated added/deleted block.
         key = f"{kind}|{owner}|{counters[counter_key]}"
+        raw_value = (
+            raw
+            if raw is not None
+            else "\n".join(lines[max(0, start_line - 1) : end_line])
+        )
         block = Block(
             key=key,
             kind=kind,
@@ -86,6 +92,7 @@ def parse_markdown(content: str, path: str | Path = "document.md") -> ParsedDocu
             start_line=start_line,
             end_line=end_line,
             level=level,
+            raw=raw_value,
         )
         ordinal += 1
         blocks.append(block)

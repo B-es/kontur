@@ -10,8 +10,9 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
+from functools import lru_cache
 from typing import Any, Protocol
 
 from .model import Block, ChangeDraft
@@ -268,37 +269,47 @@ def diff_document(
     analyser = analyzer or HeuristicSemanticAnalyzer()
     old_parsed = registry.parse(doc_path, old_content)
     new_parsed = registry.parse(doc_path, new_content)
-    old_blocks = block_map(old_parsed)
-    new_blocks = block_map(new_parsed)
+    pairs, removed, added = _pair_blocks(old_parsed.blocks, new_parsed.blocks)
     drafts: list[tuple[int, ChangeDraft]] = []
 
-    for block in new_parsed.blocks:
-        previous = old_blocks.get(block.key)
-        if previous is None:
-            drafts.append(
-                (
-                    block.ordinal,
-                    ChangeDraft(
-                        doc_path=doc_path,
-                        block_key=block.key,
-                        heading_path=block.heading_label,
-                        change_type="structural",
-                        severity="medium",
-                        summary=f"Добавлен блок ({block.kind})",
-                        old_text="",
-                        new_text=block.text,
-                        confidence=0.99,
-                    ),
-                )
-            )
-            continue
+    for previous, block in pairs:
         if _normalise(previous.text) == _normalise(block.text):
             continue
-        drafts.append((block.ordinal, analyser.classify(previous, block, doc_path)))
+        draft = analyser.classify(previous, block, doc_path)
+        drafts.append(
+            (
+                block.ordinal,
+                replace(
+                    draft,
+                    block_key=block.key,
+                    heading_path=block.heading_label,
+                    old_source=previous.raw,
+                    new_source=block.raw,
+                ),
+            )
+        )
 
-    for block in old_parsed.blocks:
-        if block.key in new_blocks:
-            continue
+    for block in added:
+        drafts.append(
+            (
+                block.ordinal,
+                ChangeDraft(
+                    doc_path=doc_path,
+                    block_key=block.key,
+                    heading_path=block.heading_label,
+                    change_type="structural",
+                    severity="medium",
+                    summary=f"Добавлен блок ({block.kind})",
+                    old_text="",
+                    new_text=block.text,
+                    confidence=0.99,
+                    old_source="",
+                    new_source=block.raw,
+                ),
+            )
+        )
+
+    for block in removed:
         drafts.append(
             (
                 block.ordinal,
@@ -312,12 +323,83 @@ def diff_document(
                     old_text=block.text,
                     new_text="",
                     confidence=0.99,
+                    old_source=block.raw,
+                    new_source="",
                 ),
             )
         )
 
     drafts.sort(key=lambda item: item[0])
     return tuple(draft for _, draft in drafts)
+
+
+def _pair_cost(old: Block, new: Block) -> float | None:
+    """Cost of treating two blocks as the same block that changed.
+
+    Parser keys are stable for heading renames but shift when a block is
+    inserted before existing ones.  Comparing keys alone would turn every
+    following block into "deleted + added"; this cost aligns blocks by kind,
+    section and text similarity instead.
+    """
+
+    if old.kind != new.kind:
+        return None
+    if old.kind == "heading" and old.key == new.key:
+        # Renaming a heading keeps its key.  Pair it even though the text and
+        # heading path changed, otherwise the UI shows delete+add.
+        return 0.1
+    if old.key == new.key and _normalise(old.text) == _normalise(new.text):
+        return 0.0
+    similarity = _similarity(old.text, new.text)
+    same_section = old.heading_path == new.heading_path
+    if not same_section and similarity < 0.25:
+        return None
+    cost = 0.15 + 0.7 * (1.0 - similarity)
+    if not same_section:
+        cost += 0.1
+    return cost
+
+
+def _pair_blocks(
+    old_blocks: tuple[Block, ...], new_blocks: tuple[Block, ...]
+) -> tuple[list[tuple[Block, Block]], list[Block], list[Block]]:
+    """Align old and new blocks, allowing insertions and deletions.
+
+    Skipping one block costs 0.5.  Pairing is cheaper than skipping both sides
+    for a genuine edit, but more expensive than skipping a single inserted or
+    deleted block, so a new paragraph is not matched to an unrelated neighbour.
+    """
+
+    old_len = len(old_blocks)
+    new_len = len(new_blocks)
+
+    @lru_cache(maxsize=None)
+    def solve(i: int, j: int) -> tuple[float, tuple[tuple[int, int], ...]]:
+        if i == old_len and j == new_len:
+            return 0.0, ()
+        options: list[tuple[float, tuple[tuple[int, int], ...]]] = []
+        if i < old_len and j < new_len:
+            pair_cost = _pair_cost(old_blocks[i], new_blocks[j])
+            if pair_cost is not None:
+                tail_cost, tail_pairs = solve(i + 1, j + 1)
+                options.append((pair_cost + tail_cost, ((i, j),) + tail_pairs))
+        if i < old_len:
+            tail_cost, tail_pairs = solve(i + 1, j)
+            options.append((0.5 + tail_cost, tail_pairs))
+        if j < new_len:
+            tail_cost, tail_pairs = solve(i, j + 1)
+            options.append((0.5 + tail_cost, tail_pairs))
+        # Prefer more pairs when costs tie: a replacement is more useful than
+        # two structural cards.
+        return min(options, key=lambda item: (item[0], -len(item[1])))
+
+    _, indexes = solve(0, 0)
+    pairs = [(old_blocks[i], new_blocks[j]) for i, j in indexes]
+    matched_old = {i for i, _ in indexes}
+    matched_new = {j for _, j in indexes}
+    removed = [block for index, block in enumerate(old_blocks) if index not in matched_old]
+    added = [block for index, block in enumerate(new_blocks) if index not in matched_new]
+    return pairs, removed, added
 
 
 def _draft(

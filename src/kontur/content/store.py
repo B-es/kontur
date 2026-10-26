@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS changes (
     summary TEXT NOT NULL,
     old_text TEXT NOT NULL,
     new_text TEXT NOT NULL,
+    old_source TEXT NOT NULL DEFAULT '',
+    new_source TEXT NOT NULL DEFAULT '',
     confidence REAL NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending',
     source_version INTEGER NOT NULL,
@@ -122,6 +124,7 @@ class ContentStore:
     def initialize(self) -> None:
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
+            self._migrate_changes(connection)
             self._migrate_impacts(connection)
             self._migrate_edges(connection)
 
@@ -129,6 +132,16 @@ class ContentStore:
     def _columns(connection: sqlite3.Connection, table: str) -> set[str]:
         rows = connection.execute(f"PRAGMA table_info({table})").fetchall()
         return {str(row["name"]) for row in rows}
+
+    def _migrate_changes(self, connection: sqlite3.Connection) -> None:
+        columns = self._columns(connection, "changes")
+        additions = {
+            "old_source": "TEXT NOT NULL DEFAULT ''",
+            "new_source": "TEXT NOT NULL DEFAULT ''",
+        }
+        for name, definition in additions.items():
+            if name not in columns:
+                connection.execute(f"ALTER TABLE changes ADD COLUMN {name} {definition}")
 
     def _migrate_impacts(self, connection: sqlite3.Connection) -> None:
         columns = self._columns(connection, "impacts")
@@ -232,9 +245,9 @@ class ContentStore:
                     """
                     INSERT INTO changes(
                         doc_path, block_key, heading_path, change_type, severity,
-                        summary, old_text, new_text, confidence, status,
-                        source_version, target_version, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+                        summary, old_text, new_text, old_source, new_source,
+                        confidence, status, source_version, target_version, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
                     """,
                     (
                         draft.doc_path,
@@ -245,6 +258,8 @@ class ContentStore:
                         draft.summary,
                         draft.old_text,
                         draft.new_text,
+                        draft.old_source or draft.old_text,
+                        draft.new_source or draft.new_text,
                         draft.confidence,
                         source_version,
                         target_version,
@@ -496,6 +511,8 @@ def _change(row: sqlite3.Row) -> Change:
         summary=row["summary"],
         old_text=row["old_text"],
         new_text=row["new_text"],
+        old_source=row["old_source"],
+        new_source=row["new_source"],
         confidence=float(row["confidence"]),
         status=row["status"],
         source_version=int(row["source_version"]),
