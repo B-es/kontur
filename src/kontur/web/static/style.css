@@ -163,6 +163,44 @@ pre.new { background: #edf5ef; }
   padding-bottom: .5rem; border-bottom: 1px solid var(--line);
 }
 
+.graph-panel { overflow: hidden; }
+.graph-legend {
+  display: flex; flex-wrap: wrap; gap: .55rem 1rem; align-items: center;
+  margin: .2rem 0 .8rem; color: var(--muted); font-size: .8rem;
+}
+.graph-legend span { display: inline-flex; align-items: center; gap: .3rem; }
+.legend-dot { width: .7rem; height: .7rem; border-radius: 3px; display: inline-block; }
+.legend-dot.kind-document { background: #1f2d28; }
+.legend-dot.kind-section { background: #2f5d50; }
+.legend-dot.kind-entity { background: #6a9b82; }
+.legend-dot.kind-reference { background: #b45f3a; }
+.legend-line { width: 1.1rem; height: 0; border-top: 2px solid #8a918b; display: inline-block; }
+.legend-line.rel-co_occurs { border-top-style: dashed; }
+.legend-line.rel-contains { border-color: #2f5d50; }
+.legend-line.rel-mentions { border-color: #6a9b82; }
+.legend-line.rel-links_to { border-color: #b45f3a; }
+.graph-scroll {
+  overflow-x: auto; border: 1px solid var(--line); border-radius: 10px;
+  background: #fbfaf6;
+}
+.document-graph { display: block; width: 100%; min-width: 980px; height: auto; }
+.graph-edge { stroke: #8a918b; stroke-width: 1.3; opacity: .65; }
+.edge-contains { stroke: #2f5d50; }
+.edge-mentions { stroke: #6a9b82; }
+.edge-links_to { stroke: #b45f3a; }
+.edge-co_occurs { stroke-dasharray: 5 4; opacity: .5; }
+.graph-node rect { stroke-width: 1; }
+.graph-node text { font-size: 12px; pointer-events: none; }
+.node-document rect { fill: #1f2d28; stroke: #1f2d28; }
+.node-document text { fill: #fffdf8; font-weight: 600; }
+.node-section rect { fill: #e3ede5; stroke: #2f5d50; }
+.node-section text { fill: #244c3a; }
+.node-entity rect { fill: #f1f7f3; stroke: #6a9b82; }
+.node-entity text { fill: #244c3a; }
+.node-reference rect { fill: #f8ece4; stroke: #b45f3a; }
+.node-reference text { fill: #6f3a23; }
+.mono { font-family: "Cascadia Code", Consolas, monospace; font-size: .82rem; overflow-wrap: anywhere; }
+
 @media (max-width: 900px) {
   .cards { grid-template-columns: repeat(2, 1fr); }
   .grid-2, .reader-layout, .diff-grid { grid-template-columns: 1fr; }

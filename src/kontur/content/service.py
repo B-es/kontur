@@ -15,6 +15,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from .diff import SemanticAnalyzer, create_semantic_analyzer, diff_document
+from .graph import DocumentGraph, build_document_graph
 from .model import (
     Change,
     ChangeDraft,
@@ -343,6 +344,15 @@ class ContentProject:
 
     def get_document(self, path: str) -> Document | None:
         return self.store.get_document(path)
+
+    def document_graph(self, path: str) -> DocumentGraph | None:
+        """Build the entity/relationship graph for one indexed document."""
+
+        document = self.store.get_document(path)
+        if document is None:
+            return None
+        parsed = self.registry.parse(document.path, document.content)
+        return build_document_graph(parsed, document.path, title=document.title)
 
     def list_changes(self, *, status: str | None = None, limit: int = 200) -> list[Change]:
         return self.store.list_changes(status=status, limit=limit)

@@ -7,6 +7,13 @@ from .diff import (
     create_semantic_analyzer,
     diff_document,
 )
+from .graph import (
+    DocumentGraph,
+    GraphEdge,
+    GraphNode,
+    build_document_graph,
+    layout_graph,
+)
 from .model import (
     CHANGE_TYPE_LABELS,
     CHANGE_TYPES,
@@ -61,8 +68,11 @@ __all__ = [
     "DEFAULT_REGISTRY",
     "DependencyEdge",
     "Document",
+    "DocumentGraph",
     "DocumentTypeInfo",
     "DocumentTypeRegistry",
+    "GraphEdge",
+    "GraphNode",
     "HeuristicSemanticAnalyzer",
     "Impact",
     "ImpactDraft",
@@ -75,10 +85,12 @@ __all__ = [
     "ScanResult",
     "SemanticAnalyzer",
     "block_map",
+    "build_document_graph",
     "content_hash",
     "create_semantic_analyzer",
     "detect_summary_documents",
     "diff_document",
+    "layout_graph",
     "load_project_config",
     "parse_markdown",
     "register_document_type",

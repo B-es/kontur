@@ -215,6 +215,30 @@ def _cmd_content_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_content_graph(args: argparse.Namespace) -> int:
+    from .content.service import ContentProject
+
+    project = ContentProject(args.root, content_dir=args.content_dir, db_path=args.db)
+    graph = project.document_graph(args.path)
+    if graph is None:
+        print(f"document not found: {args.path}", file=sys.stderr)
+        return 2
+    payload = graph.to_dict()
+    if args.out:
+        output_path = Path(args.out)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        print(f"graph: {args.path}")
+        print(f"nodes: {payload['stats']['nodes']}  edges: {payload['stats']['edges']}")
+        print(f"out:   {output_path}")
+    else:
+        print(json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="kontur",
@@ -302,6 +326,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     content_scan.add_argument("--db", default=None, help="optional content SQLite path")
     content_scan.set_defaults(func=_cmd_content_scan)
+
+    content_graph = subparsers.add_parser(
+        "content-graph",
+        help="print or export the entity/relationship graph of one document",
+    )
+    content_graph.add_argument("--root", default=".", help="project root")
+    content_graph.add_argument(
+        "--content-dir",
+        default=None,
+        help="subdirectory for Markdown documents (default: documents or config)",
+    )
+    content_graph.add_argument("--db", default=None, help="optional content SQLite path")
+    content_graph.add_argument("--path", required=True, help="document path inside the content directory")
+    content_graph.add_argument("--out", default=None, help="optional JSON output path")
+    content_graph.set_defaults(func=_cmd_content_graph)
 
     return parser
 

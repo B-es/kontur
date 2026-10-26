@@ -11,6 +11,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from ..content.agents.runtime import AgentRuntime
+from ..content.graph import (
+    NODE_KIND_LABELS,
+    RELATION_LABELS,
+    layout_graph,
+)
 from ..content.model import CHANGE_TYPE_LABELS, SEVERITY_LABELS, STATUS_LABELS
 from ..content.parser import parse_markdown
 from ..content.service import ContentProject
@@ -36,6 +41,8 @@ def create_app(
     templates.env.filters["status_label"] = lambda value: STATUS_LABELS.get(value, value)
     templates.env.filters["basename"] = lambda value: Path(value).name
     templates.env.filters["urlquote"] = lambda value: quote(str(value), safe="/")
+    templates.env.filters["node_kind_label"] = lambda value: NODE_KIND_LABELS.get(value, value)
+    templates.env.filters["relation_label"] = lambda value: RELATION_LABELS.get(value, value)
 
     def render(request: Request, name: str, **context: object) -> HTMLResponse:
         context.setdefault("stats", project.stats())
@@ -109,6 +116,29 @@ def create_app(
             target + "?message=" + quote(message),
             status_code=303,
         )
+
+    @app.get("/documents/{path:path}/graph", response_class=HTMLResponse)
+    def document_graph(request: Request, path: str):
+        item = project.get_document(path)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Документ не найден")
+        graph = project.document_graph(path)
+        if graph is None:
+            raise HTTPException(status_code=404, detail="Документ не найден")
+        return render(
+            request,
+            "graph.html",
+            document=item,
+            graph=graph,
+            layout=layout_graph(graph),
+        )
+
+    @app.get("/api/documents/{path:path}/graph")
+    def document_graph_api(path: str):
+        graph = project.document_graph(path)
+        if graph is None:
+            raise HTTPException(status_code=404, detail="Документ не найден")
+        return graph.to_dict()
 
     @app.get("/documents/{path:path}", response_class=HTMLResponse)
     def document(request: Request, path: str):
