@@ -41,6 +41,8 @@ class AgentDecision:
     escalation: bool
     reason: str
     role: str = "coordinator"
+    rule: str = ""
+    data: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -53,6 +55,8 @@ class AgentDecision:
             "escalation": self.escalation,
             "reason": self.reason,
             "role": self.role,
+            "rule": self.rule,
+            "data": list(self.data),
         }
 
 
@@ -253,10 +257,18 @@ class AgentRuntime:
         NotifierAgent(),
     )
 
-    def __init__(self, log: OcelLog, model: NormativeModel, *, weekly_counts: dict[str, int] | None = None):
+    def __init__(
+        self,
+        log: OcelLog,
+        model: NormativeModel,
+        *,
+        weekly_counts: dict[str, int] | None = None,
+        repeated_rejections: dict[str, int] | None = None,
+    ):
         self.log = log
         self.model = model
         self.weekly_counts = weekly_counts or {}
+        self.repeated_rejections = repeated_rejections or {}
 
     def run(self, work_ids: Iterable[str] | None = None) -> AgentReport:
         results = conform_log(self.log, self.model, work_ids)
@@ -266,6 +278,7 @@ class AgentRuntime:
                 result,
                 trajectories[result.work_id],
                 weekly_count=self.weekly_counts.get(result.work_id, 0),
+                repeated_rejections=self.repeated_rejections.get(result.work_id, 0),
             )
             for result in results
         )
@@ -273,7 +286,7 @@ class AgentRuntime:
         for agent in self.agents:
             observations.extend(agent.run(self.log, results, trajectories, decisions))
         messages = tuple(
-            f"{decision.work_id}: {INTERVENTIONS[decision.intervention]} (utility={decision.utility:.3f})"
+            render_message(decision)
             for decision in decisions
             if decision.intervention != "i0"
         )
@@ -284,6 +297,28 @@ class AgentRuntime:
             messages=messages,
             observations=tuple(observations),
         )
+
+
+DEFAULT_TEMPLATE = "{work_id}: {intervention} — {reason}"
+FORBIDDEN_PHRASES = ("обязан", "должен немедленно", "провал", "неудачник", "отчислить")
+
+
+def render_message(
+    decision: AgentDecision,
+    *,
+    template: str = DEFAULT_TEMPLATE,
+    forbidden: tuple[str, ...] = FORBIDDEN_PHRASES,
+) -> str:
+    """Render a deterministic message; fall back to the template on violations."""
+    text = template.format(
+        work_id=decision.work_id,
+        intervention=INTERVENTIONS.get(decision.intervention, decision.intervention),
+        reason=decision.reason,
+    )
+    lowered = text.casefold()
+    if any(phrase in lowered for phrase in forbidden):
+        return f"{decision.work_id}: {INTERVENTIONS.get(decision.intervention, decision.intervention)}"
+    return text
 
 
 def _deviation_types(result: ConformanceResult) -> set[str]:
@@ -326,6 +361,7 @@ def coordinator_decision(
     *,
     weekly_count: int = 0,
     weekly_limit: int = WEEKLY_LIMIT,
+    repeated_rejections: int = 0,
 ) -> AgentDecision:
     u_conf = _u_conf(result)
     u_traj = _u_traj(metrics)
@@ -336,10 +372,15 @@ def coordinator_decision(
         utility = W_CONF * u_conf[intervention] + W_TRAJ * u_traj[intervention] - W_LOAD * u_load
         scored[intervention] = (utility, u_conf[intervention], u_traj[intervention], u_load)
     best = max(scored, key=lambda key: (scored[key][0], -int(key[1:])))
+    rule = "max utility above theta"
+    if repeated_rejections >= 2:
+        best = "i4"
+        rule = "escalation after repeated rejection"
     utility, conf, traj, load_value = scored[best]
-    if utility < THETA_MIN:
+    if utility < THETA_MIN and repeated_rejections < 2:
         best = "i0"
         utility, conf, traj, load_value = scored["i0"]
+        rule = "utility below theta"
     escalation = best == "i4"
     reason = f"fitness={result.fitness:.3f}, deviations={len(result.deviations)}, weekly={weekly_count}"
     return AgentDecision(
@@ -351,6 +392,13 @@ def coordinator_decision(
         u_load=round(load_value, 6),
         escalation=escalation,
         reason=reason,
+        rule=rule,
+        data=(
+            f"fitness={result.fitness:.6f}",
+            f"deviations={len(result.deviations)}",
+            f"weekly={weekly_count}",
+            f"repeated_rejections={repeated_rejections}",
+        ),
     )
 
 
@@ -360,5 +408,11 @@ def run_agent_cycle(
     *,
     work_ids: Iterable[str] | None = None,
     weekly_counts: dict[str, int] | None = None,
+    repeated_rejections: dict[str, int] | None = None,
 ) -> AgentReport:
-    return AgentRuntime(log, model, weekly_counts=weekly_counts).run(work_ids)
+    return AgentRuntime(
+        log,
+        model,
+        weekly_counts=weekly_counts,
+        repeated_rejections=repeated_rejections,
+    ).run(work_ids)

@@ -117,6 +117,7 @@ class TrajectoryMetrics:
     phi_last: float | None
     bins: int
     notes: tuple[str, ...] = ()
+    daily: tuple[tuple[str, int], ...] = ()
 
     @property
     def act_count(self) -> int:
@@ -141,6 +142,7 @@ class TrajectoryMetrics:
             "phi_last": self.phi_last,
             "bins": self.bins,
             "notes": list(self.notes),
+            "daily": [{"date": day, "acts": count} for day, count in self.daily],
             "acts": [act.to_dict() for act in self.acts],
             "rle": [act.to_dict() for act in self.rle],
         }
@@ -237,9 +239,7 @@ def _entropy(counts: dict[str, int]) -> float:
     return -sum((count / total) * math.log(count / total, 3) for count in counts.values() if count)
 
 
-def trajectory_for_work(log: OcelLog, work_id: str, *, gap_minutes: int = 30) -> TrajectoryMetrics:
-    events = project_work(log, work_id)
-    acts = build_acts(events, work_id, gap_minutes=gap_minutes)
+def metrics_from_acts(work_id: str, acts: tuple[Act, ...]) -> TrajectoryMetrics:
     rle = rle_acts(acts)
     notes: list[str] = []
     if len(acts) < 3:
@@ -257,17 +257,20 @@ def trajectory_for_work(log: OcelLog, work_id: str, *, gap_minutes: int = 30) ->
 
     bins = 0
     regularity = None
+    daily: tuple[tuple[str, int], ...] = ()
     if acts:
         days = [_parse_time(act.start).date() for act in acts]
         first_day, last_day = min(days), max(days)
         bins = (last_day - first_day).days + 1
+        counts_by_day: dict[str, int] = {}
+        for day in days:
+            key = day.isoformat()
+            counts_by_day[key] = counts_by_day.get(key, 0) + 1
+        daily = tuple(sorted(counts_by_day.items()))
         if bins >= 2 and len(acts) >= 3:
-            daily = {day: 0 for day in set(days)}
-            for day in days:
-                daily[day] += 1
-            total = sum(daily.values())
+            total = sum(counts_by_day.values())
             entropy_bins = -sum(
-                (count / total) * math.log(count / total, 2) for count in daily.values() if count
+                (count / total) * math.log(count / total, 2) for count in counts_by_day.values() if count
             ) / math.log(bins, 2)
             regularity = max(0.0, min(1.0, 1.0 - entropy_bins))
         else:
@@ -283,7 +286,80 @@ def trajectory_for_work(log: OcelLog, work_id: str, *, gap_minutes: int = 30) ->
         phi_last=phi_last,
         bins=bins,
         notes=tuple(notes),
+        daily=daily,
     )
+
+
+def trajectory_for_work(log: OcelLog, work_id: str, *, gap_minutes: int = 30) -> TrajectoryMetrics:
+    events = project_work(log, work_id)
+    return metrics_from_acts(work_id, build_acts(events, work_id, gap_minutes=gap_minutes))
+
+
+def trajectory_for_participant(
+    log: OcelLog,
+    participant_id: str,
+    *,
+    work_ids: tuple[str, ...] | None = None,
+    gap_minutes: int = 30,
+) -> TrajectoryMetrics:
+    work_ids = work_ids or tuple(
+        sorted(obj.id for obj in log.objects.values() if obj.type == "work")
+    )
+    events: list[OcelEvent] = []
+    for work_id in work_ids:
+        for event in project_work(log, work_id):
+            if any(link.object_id == participant_id for link in event.links):
+                events.append(event)
+    return metrics_from_acts(participant_id, build_acts(tuple(events), participant_id, gap_minutes=gap_minutes))
+
+
+def trajectory_participants(log: OcelLog) -> tuple[TrajectoryMetrics, ...]:
+    participants = sorted(obj.id for obj in log.objects.values() if obj.type == "student")
+    return tuple(trajectory_for_participant(log, participant) for participant in participants)
+
+
+def trajectory_stream(log: OcelLog, work_ids: tuple[str, ...] | None = None) -> TrajectoryMetrics:
+    work_ids = work_ids or tuple(
+        sorted(obj.id for obj in log.objects.values() if obj.type == "work")
+    )
+    events: list[OcelEvent] = []
+    for work_id in work_ids:
+        events.extend(project_work(log, work_id))
+    return metrics_from_acts("stream", build_acts(tuple(events), "stream"))
+
+
+def dilation_test(log: OcelLog, work_id: str, *, pieces: int = 2) -> dict[str, object]:
+    """Split each act into ``pieces`` synthetic acts and compare metrics."""
+    if pieces < 2:
+        raise ValueError("pieces must be at least 2")
+    base = trajectory_for_work(log, work_id)
+    dilated: list[Act] = []
+    for act in base.acts:
+        split = max(1, min(pieces, len(act.event_ids) or pieces))
+        for index in range(split):
+            dilated.append(
+                Act(
+                    role=act.role,
+                    event_type=act.event_type,
+                    artifact_id=act.artifact_id,
+                    start=act.start,
+                    end=act.end,
+                    event_ids=act.event_ids[index::split],
+                    branch=act.branch,
+                )
+            )
+    after = metrics_from_acts(work_id, tuple(dilated))
+    return {
+        "work_id": work_id,
+        "pieces": pieces,
+        "before": base.to_dict(),
+        "after": after.to_dict(),
+        "delta": {
+            "intensity": (after.intensity - base.intensity) if after.intensity is not None and base.intensity is not None else None,
+            "role_entropy": (after.role_entropy - base.role_entropy) if after.role_entropy is not None and base.role_entropy is not None else None,
+            "regularity": (after.regularity - base.regularity) if after.regularity is not None and base.regularity is not None else None,
+        },
+    }
 
 
 def trajectory_log(log: OcelLog) -> tuple[TrajectoryMetrics, ...]:

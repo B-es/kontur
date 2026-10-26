@@ -93,6 +93,10 @@ CREATE TABLE IF NOT EXISTS interventions (
     utility REAL NOT NULL,
     escalation INTEGER NOT NULL,
     reason TEXT NOT NULL,
+    rule TEXT NOT NULL DEFAULT '',
+    data TEXT NOT NULL DEFAULT '',
+    reaction TEXT NOT NULL DEFAULT '',
+    reaction_at TEXT,
     created_at TEXT NOT NULL
 );
 
@@ -142,6 +146,18 @@ def _type_defs_from_json(raw: str) -> dict[str, tuple[tuple[str, str], ...]]:
         name: tuple((str(attr["name"]), str(attr["type"])) for attr in attrs)
         for name, attrs in data.items()
     }
+
+
+def _ensure_intervention_columns(connection: sqlite3.Connection) -> None:
+    existing = {row[1] for row in connection.execute("PRAGMA table_info(interventions)")}
+    for name, ddl in (
+        ("rule", "TEXT NOT NULL DEFAULT ''"),
+        ("data", "TEXT NOT NULL DEFAULT ''"),
+        ("reaction", "TEXT NOT NULL DEFAULT ''"),
+        ("reaction_at", "TEXT"),
+    ):
+        if name not in existing:
+            connection.execute(f"ALTER TABLE interventions ADD COLUMN {name} {ddl}")
 
 
 class SqliteStore:
@@ -386,11 +402,12 @@ class SqliteStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(self.path) as connection:
             connection.executescript(_SCHEMA)
+            _ensure_intervention_columns(connection)
             connection.executemany(
                 """
                 INSERT INTO interventions
-                    (work_id, run_id, intervention, utility, escalation, reason, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                    (work_id, run_id, intervention, utility, escalation, reason, rule, data, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -400,6 +417,8 @@ class SqliteStore:
                         float(item.get("utility", 0.0)),
                         1 if item.get("escalation") else 0,
                         str(item.get("reason", "")),
+                        str(item.get("rule", "")),
+                        json.dumps(list(item.get("data") or []), ensure_ascii=False),
                         now,
                     )
                     for item in decisions
@@ -413,6 +432,7 @@ class SqliteStore:
         with sqlite3.connect(self.path) as connection:
             connection.row_factory = sqlite3.Row
             connection.executescript(_SCHEMA)
+            _ensure_intervention_columns(connection)
             if work_id:
                 rows = connection.execute(
                     "SELECT * FROM interventions WHERE work_id = ? ORDER BY id DESC LIMIT ?",
@@ -423,4 +443,32 @@ class SqliteStore:
                     "SELECT * FROM interventions ORDER BY id DESC LIMIT ?", (limit,)
                 ).fetchall()
         return [dict(row) for row in rows]
+
+    def record_reaction(self, intervention_id: int, reaction: str) -> bool:
+        if reaction not in ("opened", "replied", "ignored"):
+            raise ValueError(f"unknown reaction: {reaction}")
+        now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        with sqlite3.connect(self.path) as connection:
+            connection.executescript(_SCHEMA)
+            _ensure_intervention_columns(connection)
+            cursor = connection.execute(
+                "UPDATE interventions SET reaction = ?, reaction_at = ? WHERE id = ?",
+                (reaction, now, intervention_id),
+            )
+            connection.commit()
+            return cursor.rowcount > 0
+
+    def weekly_counts(self, since: str) -> dict[str, int]:
+        """Return intervention counts per work since an ISO timestamp."""
+        if not self.path.exists():
+            return {}
+        with sqlite3.connect(self.path) as connection:
+            connection.executescript(_SCHEMA)
+            _ensure_intervention_columns(connection)
+            rows = connection.execute(
+                "SELECT work_id, COUNT(*) AS n FROM interventions "
+                "WHERE created_at >= ? AND intervention != 'i0' GROUP BY work_id",
+                (since,),
+            ).fetchall()
+        return {str(row[0]): int(row[1]) for row in rows}
 

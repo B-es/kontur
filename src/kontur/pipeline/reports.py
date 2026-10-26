@@ -78,6 +78,101 @@ def build_work_card(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class StreamSummary:
+    generated_at: str
+    work_count: int
+    mean_fitness: float | None
+    risk_share: float
+    risk_threshold: float
+    deviations_by_class: dict[str, int]
+    mean_intensity: float | None
+    mean_regularity: float | None
+    interventions: dict[str, int]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "generated_at": self.generated_at,
+            "work_count": self.work_count,
+            "mean_fitness": self.mean_fitness,
+            "risk_share": self.risk_share,
+            "risk_threshold": self.risk_threshold,
+            "deviations_by_class": self.deviations_by_class,
+            "mean_intensity": self.mean_intensity,
+            "mean_regularity": self.mean_regularity,
+            "interventions": self.interventions,
+        }
+
+
+def build_stream_summary(
+    cards: Iterable[WorkCard],
+    results: Iterable[ConformanceResult] | None = None,
+    *,
+    risk_threshold: float = 0.6,
+) -> StreamSummary:
+    card_list = list(cards)
+    result_list = list(results or [])
+    fitnesses = [card.fitness for card in card_list if card.fitness is not None]
+    risk = [value for value in fitnesses if value < risk_threshold]
+    by_class: dict[str, int] = {}
+    for result in result_list:
+        for step in result.deviations:
+            key = step.violation_class or "unknown"
+            by_class[key] = by_class.get(key, 0) + 1
+    intensities = [card.intensity for card in card_list if card.intensity is not None]
+    regularities = [card.regularity for card in card_list if card.regularity is not None]
+    interventions: dict[str, int] = {}
+    for card in card_list:
+        key = card.intervention or "none"
+        interventions[key] = interventions.get(key, 0) + 1
+    return StreamSummary(
+        generated_at=_now(),
+        work_count=len(card_list),
+        mean_fitness=(sum(fitnesses) / len(fitnesses)) if fitnesses else None,
+        risk_share=(len(risk) / len(fitnesses)) if fitnesses else 0.0,
+        risk_threshold=risk_threshold,
+        deviations_by_class=dict(sorted(by_class.items())),
+        mean_intensity=(sum(intensities) / len(intensities)) if intensities else None,
+        mean_regularity=(sum(regularities) / len(regularities)) if regularities else None,
+        interventions=dict(sorted(interventions.items())),
+    )
+
+
+def write_stream_summary(summary: StreamSummary, path: str | Path) -> None:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(summary.to_dict(), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def write_experiment_protocol(
+    path: str | Path,
+    *,
+    model_id: str,
+    dataset_version: str,
+    parameters: dict[str, object],
+    cards: Iterable[WorkCard],
+) -> None:
+    card_list = list(cards)
+    payload = {
+        "generated_at": _now(),
+        "system": "kontur 0.1.0",
+        "model_id": model_id,
+        "dataset_version": dataset_version,
+        "parameters": parameters,
+        "work_count": len(card_list),
+        "works": [card.work_id for card in card_list],
+    }
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
 def write_work_cards_json(cards: Iterable[WorkCard], path: str | Path) -> None:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -116,7 +211,7 @@ def write_deviations_csv(results: Iterable[ConformanceResult], path: str | Path)
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle, delimiter=";")
-        writer.writerow(["work_id", "kind", "event_id", "transition_id", "label", "class", "cost"])
+        writer.writerow(["work_id", "kind", "event_id", "transition_id", "label", "class", "cost", "object_ids"])
         for result in results:
             for step in result.deviations:
                 writer.writerow(
@@ -128,6 +223,7 @@ def write_deviations_csv(results: Iterable[ConformanceResult], path: str | Path)
                         step.transition_label or step.event_type or "",
                         step.violation_class or "",
                         f"{step.cost:.6f}",
+                        ",".join(step.object_ids),
                     ]
                 )
 

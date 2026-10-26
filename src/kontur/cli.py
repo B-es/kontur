@@ -35,8 +35,11 @@ from .pipeline.extract import extract_repository
 from .pipeline.platform import augment_with_platform
 from .pipeline.quality import build_quality_report, write_quality_report
 from .pipeline.reports import (
+    build_stream_summary,
     build_work_card,
     write_deviations_csv,
+    write_experiment_protocol,
+    write_stream_summary,
     write_work_cards_json,
     write_work_cards_markdown,
     write_work_cards_xlsx,
@@ -342,7 +345,7 @@ def _cmd_agents(args: argparse.Namespace) -> int:
 def _cmd_report(args: argparse.Namespace) -> int:
     log = OcelLog.read(args.ocel)
     model = NormativeModel.read(args.model) if args.model else load_builtin_model()
-    results = conform_log(log, model)
+    results = conform_log(log, model, max_states=args.max_states)
     metrics = {item.work_id: item for item in trajectory_log(log)}
     report = run_agent_cycle(log, model)
     decisions = {decision.work_id: decision for decision in report.decisions}
@@ -361,7 +364,20 @@ def _cmd_report(args: argparse.Namespace) -> int:
     write_work_cards_markdown(cards, out / "work_cards.md")
     write_deviations_csv(results, out / "deviations.csv")
     write_work_cards_xlsx(cards, out / "work_cards.xlsx")
+    summary = build_stream_summary(cards, results)
+    write_stream_summary(summary, out / "stream_summary.json")
+    write_experiment_protocol(
+        out / "protocol.json",
+        model_id=model.id,
+        dataset_version=args.dataset_version,
+        parameters={
+            "max_states": args.max_states,
+            "risk_threshold": summary.risk_threshold,
+        },
+        cards=cards,
+    )
     print(f"works: {len(cards)}")
+    print(f"risk:  {summary.risk_share:.3f}")
     print(f"out:   {out}")
     return 0
 
@@ -553,6 +569,8 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--ocel", required=True)
     report.add_argument("--model", default=None)
     report.add_argument("--out", required=True, help="output directory")
+    report.add_argument("--dataset-version", default="")
+    report.add_argument("--max-states", type=int, default=200_000)
     report.set_defaults(func=_cmd_report)
 
     dataset = subparsers.add_parser("dataset", help="write or verify a versioned OCEL dataset")

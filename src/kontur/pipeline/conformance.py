@@ -49,6 +49,7 @@ class AlignmentStep:
     event_type: str | None = None
     transition_label: str | None = None
     violation_class: str | None = None
+    object_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.kind not in {"sync", "log", "model"}:
@@ -63,6 +64,7 @@ class AlignmentStep:
             "event_type": self.event_type,
             "transition_label": self.transition_label,
             "violation_class": self.violation_class,
+            "object_ids": list(self.object_ids),
         }
 
 
@@ -218,6 +220,7 @@ def _search(
                         transition_id=transition.id,
                         event_type=event.type,
                         transition_label=transition.label,
+                        object_ids=tuple(sorted({obj.id for obj in binding.values()})),
                     )
                     counter = _relax(
                         best, parent, heap, counter, state, new_state, cost, step
@@ -230,6 +233,7 @@ def _search(
                 event_id=event.id,
                 event_type=event.type,
                 violation_class=violation_class,
+                object_ids=tuple(sorted({link.object_id for link in event.links})),
             )
             new_state = (index + 1, marking, overlay)
             counter = _relax(
