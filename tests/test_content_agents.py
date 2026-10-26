@@ -26,18 +26,18 @@ def test_agents_observe_empty_state(tmp_path: Path) -> None:
 
 
 def test_agents_use_confirmed_changes_and_open_impacts(tmp_path: Path) -> None:
-    _write(tmp_path, "intro.md", "# Введение\n\nКратко.\n")
-    _write(tmp_path, "chapter.md", "# Глава\n\nТочность 0.80.\n")
+    _write(tmp_path, "Курсовая/Введение.md", "# Введение\n\nКратко.\n")
+    _write(tmp_path, "Курсовая/Глава.md", "# Глава\n\nТочность 0.80.\n")
     project = ContentProject(tmp_path)
     project.scan()
-    change = project.save_document("chapter.md", "# Глава\n\nТочность 0.90.\n").changes[0]
+    change = project.save_document("Курсовая/Глава.md", "# Глава\n\nТочность 0.90.\n").changes[0]
     project.decide_change(change.id, "confirmed")
 
     result = AgentRuntime(project).run()
     names = {message.agent for message in result.messages}
     assert names == {"analyst", "impact", "adviser", "coordinator", "notifier"}
     assert "Открытые воздействия: 1" in result.summary
-    assert "intro.md" in result.summary
+    assert "Курсовая/Введение.md" in result.summary
     assert "Черновик уведомления" in result.summary
 
     second = AgentRuntime(project).run()

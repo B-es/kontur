@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Работы · Контур{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Работы</h1>
+    <p class="muted">Работа — это папка-группа с несколькими Markdown-файлами или один монолит-файл. Тип определяется расположением документов.</p>
+  </div>
+  <a class="button primary" href="/works/new">Новая работа</a>
+</section>
+
+<section class="panel">
+{% if works %}
+<table>
+  <thead><tr><th>Работа</th><th>Тип</th><th>Документы</th><th>Сводки</th><th></th></tr></thead>
+  <tbody>
+  {% for work in works %}
+    <tr>
+      <td><a href="/works/{{ work.key|urlquote }}">{{ work.title }}</a><br><span class="muted"><code>{{ work.key }}</code></span></td>
+      <td>{{ work.kind_label }}</td>
+      <td>{{ work.document_count }}</td>
+      <td>{{ work.summary_documents|join(", ") or "—" }}</td>
+      <td><a href="/works/{{ work.key|urlquote }}">открыть</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+  <p class="muted">Работ пока нет. Создайте папку-группу или монолит.</p>
+{% endif %}
+</section>
+{% endblock %}

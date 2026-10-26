@@ -5,6 +5,7 @@
   <div>
     <p class="crumbs">
       <a href="/documents">Документы</a> /
+      {% if work %}<a href="/works/{{ work.key|urlquote }}">{{ work.title }}</a> / {% endif %}
       {% if is_new %}новый документ{% else %}{{ path }}{% endif %}
     </p>
     <h1>{{ "Новый документ" if is_new else "Редактор" }}</h1>
@@ -15,8 +16,17 @@
 <form class="panel editor" method="post" action="{{ '/documents/new' if is_new else '/documents/' + (path|urlquote) + '/edit' }}">
   {% if is_new %}
   <label>Путь внутри папки <code>{{ content_dir }}</code>
-    <input name="path" value="" placeholder="глава-1.md" required>
+    <input name="path" value="{{ path }}" placeholder="Курсовая/Глава 1.md" required>
   </label>
+  {% if work %}
+  <p class="hint">
+    {% if work.kind == "group" %}
+      Документ будет добавлен в папку-группу <code>{{ work.key }}/</code>.
+    {% else %}
+      Это монолит: новый документ создаст отдельную работу, а не часть «{{ work.title }}».
+    {% endif %}
+  </p>
+  {% endif %}
   {% endif %}
   <label>Markdown
     <textarea name="content" rows="24" spellcheck="false">{{ content }}</textarea>

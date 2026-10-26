@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Новая работа · Контур{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="crumbs"><a href="/works">Работы</a> / новая</p>
+    <h1>Новая работа</h1>
+    <p class="muted">Папка-группа создаёт папку и стартовое «Введение.md». Монолит создаёт один файл.</p>
+  </div>
+</section>
+
+<form class="panel" method="post" action="/works/new">
+  <label>Название
+    <input name="title" value="{{ title }}" placeholder="Курсовая работа" required autofocus>
+  </label>
+  <label>Тип
+    <select name="kind">
+      <option value="group" {{ "selected" if kind == "group" else "" }}>Папка-группа (несколько файлов)</option>
+      <option value="monolith" {{ "selected" if kind == "monolith" else "" }}>Монолит (один файл)</option>
+    </select>
+  </label>
+  <div class="actions">
+    <button class="primary" type="submit">Создать</button>
+    <a class="button" href="/works">Отмена</a>
+  </div>
+</form>
+{% endblock %}

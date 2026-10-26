@@ -99,6 +99,11 @@ tr:last-child td { border-bottom: 0; }
   display: inline-block; padding: .1rem .45rem; border-radius: 999px;
   background: #eee8db; color: #4b4f55; font-size: .76rem; white-space: nowrap;
 }
+.tag.ok { background: #e3f3e6; color: #1e6b32; }
+.tag.danger { background: #fbe4e4; color: #9b1c1c; }
+.plain-list { margin: .2rem 0 0; padding-left: 1.1rem; }
+.plain-list li { margin: .3rem 0; }
+.hint { margin: .35rem 0 0; color: var(--muted); font-size: .84rem; }
 .sev-high { background: #f3d9d5; color: #7d2f28; }
 .sev-medium { background: #f4e7cd; color: #7a551c; }
 .sev-low { background: #e3ede5; color: #2f5d45; }
@@ -187,6 +192,13 @@ tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .selected-change { margin-bottom: 1rem; }
 
 .graph-panel { overflow: hidden; }
+.graph-hud { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.graph-hud button {
+  border: 1px solid var(--line); background: #20242b; color: #e5e7eb;
+  border-radius: 7px; padding: .3rem .55rem; font-size: .78rem; cursor: pointer;
+}
+.graph-hud button:hover { background: #2b3039; }
+.graph-hud .muted { margin-left: .35rem; }
 .graph-legend {
   display: flex; flex-wrap: wrap; gap: .55rem 1rem; align-items: center;
   margin: .2rem 0 .8rem; color: var(--muted); font-size: .8rem;
@@ -194,19 +206,26 @@ tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .graph-legend span { display: inline-flex; align-items: center; gap: .3rem; }
 .legend-dot { width: .7rem; height: .7rem; border-radius: 50%; display: inline-block; }
 .legend-line { width: 1.1rem; height: 0; border-top: 2px solid #8a918b; display: inline-block; }
-.graph-scroll {
-  overflow-x: auto; border: 1px solid #2a3038; border-radius: 12px;
-  background: #17191f;
+.graph-stage {
+  position: relative; height: min(72vh, 760px); min-height: 520px;
+  border: 1px solid #2a3038; border-radius: 12px; background: #17191f;
+  overflow: hidden; touch-action: none;
 }
-.document-graph {
-  display: block; width: 100%; min-width: 1200px; height: auto;
-  background: #17191f;
+.graph-stage svg { display: block; width: 100%; height: 100%; cursor: grab; }
+.graph-stage svg:active { cursor: grabbing; }
+.graph-hint { margin: .5rem 0 0; font-size: .78rem; }
+.graph-edge { fill: none; pointer-events: none; }
+.graph-node circle { cursor: grab; }
+.graph-node text {
+  font-size: 12px; pointer-events: none; fill: #e5e7eb;
+  paint-order: stroke; stroke: #17191f; stroke-width: 3px; stroke-linejoin: round;
 }
-.graph-edge { fill: none; }
-.graph-node circle { stroke-width: 2; }
-.graph-node text { font-size: 12px; pointer-events: none; }
-.node-document text { font-weight: 700; }
-.node-section text { font-weight: 600; }
+.graph-node.node-document text { font-weight: 700; font-size: 13px; }
+.graph-node.node-section text { font-weight: 600; }
+.graph-node.node-entity text { opacity: 0; transition: opacity .15s ease; }
+.graph-stage:hover .graph-node.node-entity text,
+.graph-stage.show-labels .graph-node text { opacity: 1; }
+.node-document circle { stroke-width: 2.5; }
 .mono { font-family: "Cascadia Code", Consolas, monospace; font-size: .82rem; overflow-wrap: anywhere; }
 
 @media (max-width: 900px) {

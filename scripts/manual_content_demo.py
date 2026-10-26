@@ -4,10 +4,10 @@
     py -3.12 scripts\\manual_content_demo.py
 
 Сценарий создаёт отдельный демо-проект в .build/manual-content и показывает:
-1. индексацию двух Markdown-документов;
+1. индексацию двух Markdown-документов одной работы-папки;
 2. семантическое изменение числа 0.80 -> 0.90;
 3. подтверждение изменения человеком;
-4. появление impact на «Введение.md»;
+4. появление impact на «Курсовая/Введение.md» и проверку связи с источником;
 5. запуск пяти агентов.
 """
 
@@ -31,15 +31,16 @@ def main() -> int:
         shutil.rmtree(DEMO_ROOT)
 
     documents = DEMO_ROOT / "documents"
-    documents.mkdir(parents=True)
+    work_dir = documents / "Курсовая"
+    work_dir.mkdir(parents=True)
 
-    (documents / "Введение.md").write_text(
+    (work_dir / "Введение.md").write_text(
         "# Введение\n\n"
         "Работа посвящена анализу процесса разработки учебных работ.\n\n"
         "Метод обеспечивает точность 0.80.\n",
         encoding="utf-8",
     )
-    (documents / "Глава 1.md").write_text(
+    (work_dir / "Глава 1.md").write_text(
         "# Глава 1\n\n"
         "В этом разделе описан метод и его точность.\n\n"
         "Метод обеспечивает точность 0.80.\n",
@@ -54,7 +55,7 @@ def main() -> int:
     print(f"   roles={[(d.path, d.role) for d in project.list_documents()]}")
 
     result = project.save_document(
-        "Глава 1.md",
+        "Курсовая/Глава 1.md",
         "# Глава 1\n\n"
         "В этом разделе описан метод и его точность.\n\n"
         "Метод обеспечивает точность 0.90.\n",
@@ -75,9 +76,10 @@ def main() -> int:
     print(f"   change_id={confirmed.id}, status={confirmed.status}, impacts={len(impacts)}")
     for impact in impacts:
         print(
-            f"   impact id={impact.id} target={impact.target_path} "
+            f"   impact id={impact.id} source={impact.source_path} target={impact.target_path} "
             f"relation={impact.relation} priority={impact.priority} status={impact.status}"
         )
+        print(f"   source_check={impact.source_message}")
         print(f"   reason={impact.reason}")
         print(f"   recommendation={impact.recommendation}")
 

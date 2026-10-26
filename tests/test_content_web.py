@@ -30,15 +30,15 @@ def test_create_edit_confirm_and_impact_flow(tmp_path: Path) -> None:
     client, project = _client(tmp_path)
     assert client.get("/documents/new").status_code == 200
 
-    response = _create(client, "intro.md", "# Введение\n\nКратко о работе.\n")
+    response = _create(client, "Курсовая/Введение.md", "# Введение\n\nКратко о работе.\n")
     assert response.status_code == 303
-    assert response.headers["location"].startswith("/documents/intro.md")
+    assert response.headers["location"].startswith("/documents/")
 
-    response = _create(client, "chapter.md", "# Глава\n\nТочность 0.80.\n")
+    response = _create(client, "Курсовая/Глава.md", "# Глава\n\nТочность 0.80.\n")
     assert response.status_code == 303
 
     edit = client.post(
-        "/documents/chapter.md/edit",
+        "/documents/Курсовая/Глава.md/edit",
         data={"content": "# Глава\n\nТочность 0.90.\n"},
         follow_redirects=False,
     )
@@ -56,12 +56,12 @@ def test_create_edit_confirm_and_impact_flow(tmp_path: Path) -> None:
     assert confirmed.status_code == 303
     impacts = project.list_impacts(status="open")
     assert len(impacts) == 1
-    assert impacts[0].target_path == "intro.md"
+    assert impacts[0].target_path == "Курсовая/Введение.md"
 
     impacts_page = client.get("/impacts")
     assert impacts_page.status_code == 200
-    assert "intro.md" in impacts_page.text
-    assert (tmp_path / "documents" / "chapter.md").read_text(encoding="utf-8") == "# Глава\n\nТочность 0.90.\n"
+    assert "Курсовая/Введение.md" in impacts_page.text
+    assert (tmp_path / "documents" / "Курсовая/Глава.md").read_text(encoding="utf-8") == "# Глава\n\nТочность 0.90.\n"
 
 
 def test_reject_and_agents_and_scan_routes(tmp_path: Path) -> None:
@@ -137,12 +137,51 @@ def test_graph_renders_visible_nodes_and_cache_busted_css(tmp_path: Path) -> Non
 
     page = client.get("/documents/graph.md/graph")
     assert page.status_code == 200
-    assert 'fill="#8b5cf6"' in page.text
-    assert 'fill="#22c55e"' in page.text
-    assert 'fill="#17191f"' in page.text
-    assert "<circle" in page.text
+    assert 'id="graph-data"' in page.text
+    assert 'id="graph-positions"' in page.text
+    assert 'id="graph-svg"' in page.text
+    assert 'class="graph-stage"' in page.text
+    assert "#8b5cf6" in page.text
+    assert "#22c55e" in page.text
     assert "style.css?v=3" in page.text
 
     payload = client.get("/api/documents/graph.md/graph").json()
     assert payload["stats"]["nodes"] >= 4
     assert payload["stats"]["sections"] == 2
+
+
+def test_works_routes_and_group_creation(tmp_path: Path) -> None:
+    client, project = _client(tmp_path)
+    page = client.get("/works")
+    assert page.status_code == 200
+    assert "Работы" in page.text
+
+    created = client.post(
+        "/works/new",
+        data={"title": "Курсовая работа", "kind": "group"},
+        follow_redirects=False,
+    )
+    assert created.status_code == 303
+    assert created.headers["location"].startswith("/works/")
+
+    works = project.list_works()
+    group = next(work for work in works if work.title == "Курсовая работа")
+    assert group.kind == "group"
+    assert (tmp_path / "documents" / "Курсовая работа" / "Введение.md").exists()
+
+    detail = client.get(f"/works/{group.key}")
+    assert detail.status_code == 200
+    assert "Курсовая работа" in detail.text
+    assert "Введение.md" in detail.text
+
+    new_doc = client.get(f"/documents/new?work={group.key}")
+    assert new_doc.status_code == 200
+    assert f'value="{group.key}/"' in new_doc.text
+
+    monolith = client.post(
+        "/works/new",
+        data={"title": "Статья", "kind": "monolith"},
+        follow_redirects=False,
+    )
+    assert monolith.status_code == 303
+    assert (tmp_path / "documents" / "Статья.md").exists()

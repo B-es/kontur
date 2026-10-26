@@ -16,7 +16,12 @@ from ..content.graph import (
     RELATION_LABELS,
     layout_graph,
 )
-from ..content.model import CHANGE_TYPE_LABELS, SEVERITY_LABELS, STATUS_LABELS
+from ..content.model import (
+    CHANGE_TYPE_LABELS,
+    SEVERITY_LABELS,
+    STATUS_LABELS,
+    WORK_KIND_LABELS,
+)
 from ..content.parser import parse_markdown
 from ..content.service import ContentProject
 
@@ -55,10 +60,12 @@ def create_app(
     templates.env.filters["urlquote"] = lambda value: quote(str(value), safe="/")
     templates.env.filters["node_kind_label"] = lambda value: NODE_KIND_LABELS.get(value, value)
     templates.env.filters["relation_label"] = lambda value: RELATION_LABELS.get(value, value)
+    templates.env.filters["work_kind_label"] = lambda value: WORK_KIND_LABELS.get(value, value)
 
     def render(request: Request, name: str, **context: object) -> HTMLResponse:
         context.setdefault("stats", project.stats())
         context.setdefault("content_dir", project.content_dir)
+        context.setdefault("works", project.list_works())
         context.setdefault("message", request.query_params.get("message", ""))
         return templates.TemplateResponse(request, name, context)
 
@@ -75,16 +82,78 @@ def create_app(
 
     @app.get("/documents", response_class=HTMLResponse)
     def documents(request: Request):
-        return render(request, "documents.html", documents=project.list_documents())
+        return render(
+            request,
+            "documents.html",
+            documents=project.list_documents(),
+            work_for=project.work_for,
+        )
+
+    @app.get("/works", response_class=HTMLResponse)
+    def works(request: Request):
+        return render(request, "works.html", works=project.list_works())
+
+    @app.get("/works/new", response_class=HTMLResponse)
+    def new_work(request: Request):
+        return render(request, "work_new.html", title="", kind="group")
+
+    @app.post("/works/new")
+    def create_work(title: str = Form(...), kind: str = Form("group")):
+        try:
+            work = project.create_work(title, kind)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        key = quote(work.key, safe="")
+        return RedirectResponse(
+            f"/works/{key}?message=Работа+создана", status_code=303
+        )
+
+    @app.get("/works/{key:path}", response_class=HTMLResponse)
+    def work(request: Request, key: str):
+        item = project.work_by_key(key)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Работа не найдена")
+        documents_list = [
+            project.get_document(path) for path in item.documents
+        ]
+        documents_list = [document for document in documents_list if document is not None]
+        pending = [
+            change
+            for change in project.store.list_changes(status="pending", limit=300)
+            if change.doc_path in set(item.documents)
+        ]
+        impacts = [
+            impact
+            for impact in project.list_impacts(status="open")
+            if impact.source_path in set(item.documents)
+            or impact.target_path in set(item.documents)
+        ]
+        return render(
+            request,
+            "work.html",
+            work=item,
+            documents=documents_list,
+            pending=pending,
+            impacts=impacts,
+        )
 
     @app.get("/documents/new", response_class=HTMLResponse)
     def new_document(request: Request):
+        work_key = request.query_params.get("work", "")
+        work = project.work_by_key(work_key) if work_key else None
+        initial_path = f"{work.key}/" if work is not None and work.kind == "group" else ""
+        content = (
+            f"# {work.title}\n\n"
+            if work is not None and work.kind == "monolith"
+            else "# Новый документ\n\n"
+        )
         return render(
             request,
             "edit.html",
-            path="",
-            content="# Новый документ\n\n",
+            path=initial_path,
+            content=content,
             is_new=True,
+            work=work,
         )
 
     @app.post("/documents/new")
@@ -110,6 +179,7 @@ def create_app(
             path=document.path,
             content=document.content,
             is_new=False,
+            work=project.work_for(document.path),
         )
 
     @app.post("/documents/{path:path}/edit")
@@ -137,12 +207,19 @@ def create_app(
         graph = project.document_graph(path)
         if graph is None:
             raise HTTPException(status_code=404, detail="Документ не найден")
+        layout = layout_graph(graph)
+        positions = {
+            entry.node.id: {"x": entry.x, "y": entry.y}
+            for entry in layout.nodes
+        }
         return render(
             request,
             "graph.html",
             document=item,
             graph=graph,
-            layout=layout_graph(graph),
+            layout=layout,
+            positions=positions,
+            graph_json=graph.to_dict(),
         )
 
     @app.get("/api/documents/{path:path}/graph")
@@ -187,7 +264,13 @@ def create_app(
             selected = changes_list[0]
 
         impacts = (
-            project.store.list_impacts(change_id=selected.id) if selected else []
+            [
+                impact
+                for impact in project.list_impacts()
+                if impact.change_id == selected.id
+            ]
+            if selected
+            else []
         )
         next_url = "/changes?status=pending"
         if doc_path:
@@ -214,7 +297,11 @@ def create_app(
             request,
             "change.html",
             change=item,
-            impacts=project.store.list_impacts(change_id=change_id),
+            impacts=[
+                impact
+                for impact in project.list_impacts()
+                if impact.change_id == change_id
+            ],
             next_url="/changes?status=pending",
         )
 

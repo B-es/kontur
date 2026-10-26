@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ work.title }} · Контур{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="crumbs"><a href="/works">Работы</a> / {{ work.title }}</p>
+    <h1>{{ work.title }}</h1>
+    <p class="muted">{{ work.kind_label }} · {{ work.document_count }} документ(ов) · ключ <code>{{ work.key }}</code></p>
+  </div>
+  <div class="actions">
+    <a class="button" href="/documents/new?work={{ work.key|urlquote }}">Добавить документ</a>
+    <a class="button" href="/documents">Все документы</a>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Документы</h2>
+  {% if documents %}
+  <table>
+    <thead><tr><th>Путь</th><th>Заголовок</th><th>Роль</th><th>Версия</th><th></th></tr></thead>
+    <tbody>
+    {% for document in documents %}
+      <tr>
+        <td><a href="/documents/{{ document.path|urlquote }}">{{ document.path }}</a></td>
+        <td>{{ document.title }}</td>
+        <td>{{ "сводка" if document.role == "summary" else "текст" }}</td>
+        <td>v{{ document.version }}</td>
+        <td><a href="/documents/{{ document.path|urlquote }}/graph">граф</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="muted">Документов нет.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Неподтверждённые изменения</h2>
+  {% if pending %}
+    <ul class="plain-list">
+    {% for change in pending %}
+      <li><a href="/changes?change={{ change.id }}">#{{ change.id }}</a> · {{ change.doc_path }} · {{ change.type_label }} · {{ change.summary }}</li>
+    {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">Нет кандидатов.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Открытые воздействия</h2>
+  {% if impacts %}
+  <table>
+    <thead><tr><th>Источник</th><th>Цель</th><th>Связь</th><th>Проверка</th><th></th></tr></thead>
+    <tbody>
+    {% for impact in impacts %}
+      <tr>
+        <td>{{ impact.source_path }}<br><span class="muted">{{ impact.source_heading }}</span></td>
+        <td>{{ impact.target_path }}<br><span class="muted">{{ impact.target_heading }}</span></td>
+        <td>{{ impact.relation }}</td>
+        <td><span class="tag">{{ impact.source_message }}</span><br><span class="muted">{{ impact.target_message }}</span></td>
+        <td><a href="/changes/{{ impact.change_id }}">#{{ impact.change_id }}</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="muted">Открытых воздействий нет.</p>
+  {% endif %}
+</section>
+{% endblock %}

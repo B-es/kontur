@@ -9,12 +9,14 @@
 <section class="panel">
 {% if documents %}
 <table>
-  <thead><tr><th>Путь</th><th>Заголовок</th><th>Роль</th><th>Версия</th><th>Обновлён</th><th></th></tr></thead>
+  <thead><tr><th>Путь</th><th>Заголовок</th><th>Работа</th><th>Роль</th><th>Версия</th><th>Обновлён</th><th></th></tr></thead>
   <tbody>
   {% for document in documents %}
+    {% set work = work_for(document.path) %}
     <tr>
       <td><a href="/documents/{{ document.path|urlquote }}">{{ document.path }}</a></td>
       <td>{{ document.title }}</td>
+      <td>{% if work %}<a href="/works/{{ work.key|urlquote }}">{{ work.title }}</a><br><span class="muted">{{ work.kind_label }}</span>{% endif %}</td>
       <td>{{ "сводка" if document.role == "summary" else "текст" }}</td>
       <td>v{{ document.version }}</td>
       <td class="muted">{{ document.updated_at }}</td>

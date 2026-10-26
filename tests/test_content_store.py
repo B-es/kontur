@@ -14,19 +14,19 @@ def _write(root: Path, name: str, content: str) -> None:
 
 
 def test_scan_then_save_confirm_and_impact(tmp_path: Path) -> None:
-    _write(tmp_path, "intro.md", "# Введение\n\nКратко о работе.\n")
-    _write(tmp_path, "chapter.md", "# Глава\n\nТочность метода 0.80.\n")
+    _write(tmp_path, "Курсовая/Введение.md", "# Введение\n\nКратко о работе.\n")
+    _write(tmp_path, "Курсовая/Глава.md", "# Глава\n\nТочность метода 0.80.\n")
     project = ContentProject(tmp_path)
 
     scan = project.scan()
     assert scan.indexed == 2
     assert scan.updated == 0
     assert project.store.count_documents() == 2
-    assert project.summary_documents() == ["intro.md"]
+    assert project.summary_documents() == ["Курсовая/Введение.md"]
 
-    saved = project.save_document("chapter.md", "# Глава\n\nТочность метода 0.90.\n")
+    saved = project.save_document("Курсовая/Глава.md", "# Глава\n\nТочность метода 0.90.\n")
     assert saved.created is False
-    assert (tmp_path / "documents" / "chapter.md").read_text(encoding="utf-8") == "# Глава\n\nТочность метода 0.90.\n"
+    assert (tmp_path / "documents" / "Курсовая/Глава.md").read_text(encoding="utf-8") == "# Глава\n\nТочность метода 0.90.\n"
     assert len(saved.changes) == 1
     change = saved.changes[0]
     assert change.change_type == "result_changed"
@@ -35,8 +35,9 @@ def test_scan_then_save_confirm_and_impact(tmp_path: Path) -> None:
     confirmed, impacts = project.decide_change(change.id, "confirmed")
     assert confirmed.status == "confirmed"
     assert len(impacts) == 1
-    assert impacts[0].target_path == "intro.md"
+    assert impacts[0].target_path == "Курсовая/Введение.md"
     assert impacts[0].relation == "summarizes"
+    assert impacts[0].source_path == "Курсовая/Глава.md"
     assert project.store.count_changes("pending") == 0
     assert len(project.list_impacts(status="open")) == 1
 
@@ -113,12 +114,65 @@ def test_scan_ignores_readme_and_test_junk(tmp_path: Path) -> None:
 
 
 def test_resolve_impact(tmp_path: Path) -> None:
-    _write(tmp_path, "intro.md", "# Введение\n")
-    _write(tmp_path, "chapter.md", "# Глава\n\nСтарое.\n")
+    _write(tmp_path, "Курсовая/Введение.md", "# Введение\n")
+    _write(tmp_path, "Курсовая/Глава.md", "# Глава\n\nСтарое.\n")
     project = ContentProject(tmp_path)
     project.scan()
-    change = project.save_document("chapter.md", "# Глава\n\nНовое.\n").changes[0]
+    change = project.save_document("Курсовая/Глава.md", "# Глава\n\nНовое.\n").changes[0]
     _, impacts = project.decide_change(change.id, "confirmed")
     resolved = project.resolve_impact(impacts[0].id)
     assert resolved.status == "resolved"
     assert project.list_impacts(status="open") == []
+
+
+def test_monolith_internal_impact_and_source_check(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "Статья.md",
+        "# Введение\n\nО работе.\n\n# Глава\n\nТочность 0.80.\n\n# Заключение\n\nИтог.\n",
+    )
+    project = ContentProject(tmp_path)
+    project.scan()
+    change = project.save_document(
+        "Статья.md",
+        "# Введение\n\nО работе.\n\n# Глава\n\nТочность 0.90.\n\n# Заключение\n\nИтог.\n",
+    ).changes[0]
+    _, impacts = project.decide_change(change.id, "confirmed")
+
+    assert {impact.target_heading for impact in impacts} == {"Введение", "Заключение"}
+    assert all(impact.target_path == "Статья.md" for impact in impacts)
+    assert all(impact.source_path == "Статья.md" for impact in impacts)
+    assert all(impact.source_ok for impact in impacts)
+    assert all("подтверждена" in impact.source_message for impact in impacts)
+
+    # A later edit of the same document makes the stored source link stale.
+    project.save_document(
+        "Статья.md",
+        "# Введение\n\nО работе.\n\n# Глава\n\nТочность 0.95.\n\n# Заключение\n\nИтог.\n",
+    )
+    checked = project.list_impacts(status="open")
+    assert all(impact.source_ok for impact in checked)
+    assert all("изменён" in impact.source_message for impact in checked)
+
+
+def test_works_group_and_monolith(tmp_path: Path) -> None:
+    _write(tmp_path, "Курсовая/Введение.md", "# Введение\n\nКратко.\n")
+    _write(tmp_path, "Курсовая/Глава.md", "# Глава\n\nТекст.\n")
+    _write(tmp_path, "Статья.md", "# Статья\n\nТекст.\n")
+    project = ContentProject(tmp_path)
+    project.scan()
+
+    works = {work.key: work for work in project.list_works()}
+    assert works["Курсовая"].kind == "group"
+    assert works["Курсовая"].title == "Курсовая"
+    assert works["Курсовая"].summary_documents == ("Курсовая/Введение.md",)
+    assert works["Статья.md"].kind == "monolith"
+    assert project.work_for("Курсовая/Глава.md") == works["Курсовая"]
+
+    created_group = project.create_work("Новая работа", "group")
+    assert created_group.kind == "group"
+    assert (tmp_path / "documents" / "Новая работа" / "Введение.md").exists()
+
+    created_monolith = project.create_work("Новая статья", "monolith")
+    assert created_monolith.kind == "monolith"
+    assert (tmp_path / "documents" / "Новая статья.md").exists()

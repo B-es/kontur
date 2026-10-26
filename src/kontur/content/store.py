@@ -71,6 +71,11 @@ CREATE TABLE IF NOT EXISTS impacts (
     status TEXT NOT NULL DEFAULT 'open',
     created_at TEXT NOT NULL,
     resolved_at TEXT,
+    source_path TEXT NOT NULL DEFAULT '',
+    source_block_key TEXT,
+    source_heading TEXT NOT NULL DEFAULT '',
+    source_version INTEGER NOT NULL DEFAULT 0,
+    target_block_key TEXT,
     FOREIGN KEY (change_id) REFERENCES changes(id) ON DELETE CASCADE
 );
 
@@ -91,9 +96,11 @@ CREATE INDEX IF NOT EXISTS idx_agent_run ON agent_messages(run_id, id);
 
 CREATE TABLE IF NOT EXISTS edges (
     source TEXT NOT NULL,
+    source_block_key TEXT NOT NULL DEFAULT '',
     target TEXT NOT NULL,
+    target_block_key TEXT NOT NULL DEFAULT '',
     relation TEXT NOT NULL,
-    PRIMARY KEY (source, target, relation)
+    PRIMARY KEY (source, source_block_key, target, target_block_key, relation)
 );
 """
 
@@ -115,6 +122,44 @@ class ContentStore:
     def initialize(self) -> None:
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
+            self._migrate_impacts(connection)
+            self._migrate_edges(connection)
+
+    @staticmethod
+    def _columns(connection: sqlite3.Connection, table: str) -> set[str]:
+        rows = connection.execute(f"PRAGMA table_info({table})").fetchall()
+        return {str(row["name"]) for row in rows}
+
+    def _migrate_impacts(self, connection: sqlite3.Connection) -> None:
+        columns = self._columns(connection, "impacts")
+        additions = {
+            "source_path": "TEXT NOT NULL DEFAULT ''",
+            "source_block_key": "TEXT",
+            "source_heading": "TEXT NOT NULL DEFAULT ''",
+            "source_version": "INTEGER NOT NULL DEFAULT 0",
+            "target_block_key": "TEXT",
+        }
+        for name, definition in additions.items():
+            if name not in columns:
+                connection.execute(f"ALTER TABLE impacts ADD COLUMN {name} {definition}")
+
+    def _migrate_edges(self, connection: sqlite3.Connection) -> None:
+        columns = self._columns(connection, "edges")
+        if columns and not {"source_block_key", "target_block_key"} <= columns:
+            # The edge table is derived data; it is safe to rebuild it.
+            connection.execute("DROP TABLE edges")
+            connection.executescript(
+                """
+                CREATE TABLE edges (
+                    source TEXT NOT NULL,
+                    source_block_key TEXT NOT NULL DEFAULT '',
+                    target TEXT NOT NULL,
+                    target_block_key TEXT NOT NULL DEFAULT '',
+                    relation TEXT NOT NULL,
+                    PRIMARY KEY (source, source_block_key, target, target_block_key, relation)
+                );
+                """
+            )
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=30)
@@ -282,13 +327,18 @@ class ContentStore:
         stamp = created_at or utc_now()
         result: list[Impact] = []
         with self._connect() as connection:
+            change = self._get_change(connection, change_id)
+            if change is None:
+                raise KeyError(f"change {change_id} is missing")
             for draft in drafts:
                 cursor = connection.execute(
                     """
                     INSERT INTO impacts(
                         change_id, target_path, target_heading, relation, reason,
-                        recommendation, severity, priority, status, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+                        recommendation, severity, priority, status, created_at,
+                        source_path, source_block_key, source_heading, source_version,
+                        target_block_key
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         change_id,
@@ -300,6 +350,11 @@ class ContentStore:
                         draft.severity,
                         draft.priority,
                         stamp,
+                        change.doc_path,
+                        change.block_key,
+                        change.heading_path,
+                        change.target_version,
+                        draft.target_block_key,
                     ),
                 )
                 row = connection.execute(
@@ -385,18 +440,34 @@ class ContentStore:
         with self._connect() as connection:
             connection.execute("DELETE FROM edges")
             connection.executemany(
-                "INSERT OR REPLACE INTO edges(source, target, relation) VALUES (?, ?, ?)",
-                [(edge.source, edge.target, edge.relation) for edge in edges],
+                "INSERT OR REPLACE INTO edges("
+                "source, source_block_key, target, target_block_key, relation"
+                ") VALUES (?, ?, ?, ?, ?)",
+                [
+                    (
+                        edge.source,
+                        edge.source_block_key or "",
+                        edge.target,
+                        edge.target_block_key or "",
+                        edge.relation,
+                    )
+                    for edge in edges
+                ],
             )
 
     def list_edges(self) -> list[DependencyEdge]:
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT source, target, relation FROM edges ORDER BY source, target"
+                "SELECT source, source_block_key, target, target_block_key, relation "
+                "FROM edges ORDER BY source, target"
             ).fetchall()
         return [
             DependencyEdge(
-                source=row["source"], target=row["target"], relation=row["relation"]
+                source=row["source"],
+                target=row["target"],
+                relation=row["relation"],
+                source_block_key=row["source_block_key"] or None,
+                target_block_key=row["target_block_key"] or None,
             )
             for row in rows
         ]
@@ -448,6 +519,11 @@ def _impact(row: sqlite3.Row) -> Impact:
         status=row["status"],
         created_at=row["created_at"],
         resolved_at=row["resolved_at"],
+        source_path=row["source_path"],
+        source_block_key=row["source_block_key"],
+        source_heading=row["source_heading"],
+        source_version=int(row["source_version"]),
+        target_block_key=row["target_block_key"],
     )
 
 

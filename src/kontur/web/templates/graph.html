@@ -35,6 +35,16 @@
     <h2>Схема</h2>
     <span class="muted">узлы — разделы, термины и ссылки; рёбра — связи между ними</span>
   </div>
+<section class="panel graph-panel">
+  <div class="panel-head">
+    <h2>Схема</h2>
+    <div class="graph-hud">
+      <button type="button" id="graph-restart">Физика</button>
+      <button type="button" id="graph-labels">Подписи</button>
+      <button type="button" id="graph-reset">Сброс</button>
+      <span class="muted" id="graph-status">симуляция</span>
+    </div>
+  </div>
   <div class="graph-legend">
     <span><i class="legend-dot" style="background:#8b5cf6"></i> документ</span>
     <span><i class="legend-dot" style="background:#22c55e"></i> раздел</span>
@@ -46,60 +56,276 @@
     <span><i class="legend-line" style="border-color:#64748b;border-top-style:dashed"></i> рядом</span>
   </div>
 
-  <div class="graph-scroll">
-    <svg class="document-graph obsidian-graph" viewBox="0 0 {{ layout.width }} {{ layout.height }}" role="img" aria-label="Граф сущностей документа {{ document.title }}">
-      <defs>
-        <marker id="graph-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"></path>
-        </marker>
-      </defs>
-      <rect width="{{ layout.width }}" height="{{ layout.height }}" fill="#17191f"></rect>
-      {% for item in layout.edges %}
-        {% set stroke = edge_colors.get(item.edge.relation, "#94a3b8") %}
-        {% set cx1 = item.x1 + (item.x2 - item.x1) * 0.45 %}
-        {% set cx2 = item.x1 + (item.x2 - item.x1) * 0.55 %}
-        <path
-          d="M {{ '%.1f'|format(item.x1) }} {{ '%.1f'|format(item.y1) }} C {{ '%.1f'|format(cx1) }} {{ '%.1f'|format(item.y1) }}, {{ '%.1f'|format(cx2) }} {{ '%.1f'|format(item.y2) }}, {{ '%.1f'|format(item.x2) }} {{ '%.1f'|format(item.y2) }}"
-          class="graph-edge edge-{{ item.edge.relation }}"
-          fill="none"
-          stroke="{{ stroke }}"
-          stroke-width="1.2"
-          opacity="0.55"
-          {% if item.edge.relation == "co_occurs" %}stroke-dasharray="4 5"{% endif %}
-          marker-end="url(#graph-arrow)">
-          <title>{{ item.edge.relation_label }}</title>
-        </path>
-      {% endfor %}
-      {% for item in layout.nodes %}
-        {% set colors = node_colors.get(item.node.kind, fallback_colors) %}
-        {% if item.node.kind == "document" %}
-          {% set radius = 13 %}
-        {% elif item.node.kind == "section" %}
-          {% set radius = 9 %}
-        {% else %}
-          {% set radius = 6 %}
-        {% endif %}
-        <g class="graph-node node-{{ item.node.kind }}">
-          <circle
-            cx="{{ '%.1f'|format(item.x) }}"
-            cy="{{ '%.1f'|format(item.y) }}"
-            r="{{ radius }}"
-            fill="{{ colors[0] }}"
-            stroke="{{ colors[1] }}"
-            stroke-width="2"></circle>
-          <text
-            x="{{ '%.1f'|format(item.x + radius + 8) }}"
-            y="{{ '%.1f'|format(item.y) }}"
-            text-anchor="start"
-            dominant-baseline="middle"
-            fill="{{ colors[2] }}"
-            style="paint-order:stroke;stroke:#17191f;stroke-width:3px;stroke-linejoin:round">{{ item.node.label[:26] }}{% if item.node.label|length > 26 %}…{% endif %}</text>
-          <title>{{ item.node.label }} ({{ item.node.kind|node_kind_label }}){% if item.node.detail %} — {{ item.node.detail }}{% endif %}</title>
-        </g>
-      {% endfor %}
+  <div class="graph-stage" id="graph-stage">
+    <svg id="graph-svg" class="document-graph" role="img" aria-label="Интерактивный граф документа {{ document.title }}">
+      <g id="graph-viewport"></g>
     </svg>
   </div>
+  <p class="muted graph-hint">Тяните узлы, панорамируйте фон, масштабируйте колесом. «Физика» перезапускает раскладку.</p>
 </section>
+
+<script type="application/json" id="graph-data">{{ graph_json|tojson }}</script>
+<script type="application/json" id="graph-positions">{{ positions|tojson }}</script>
+<script>
+(() => {
+  const stage = document.getElementById("graph-stage");
+  const svg = document.getElementById("graph-svg");
+  const viewport = document.getElementById("graph-viewport");
+  const status = document.getElementById("graph-status");
+  const data = JSON.parse(document.getElementById("graph-data").textContent);
+  const initial = JSON.parse(document.getElementById("graph-positions").textContent);
+  const NS = "http://www.w3.org/2000/svg";
+  const W = 1100;
+  const H = 720;
+  const SERVER_W = 1810;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+
+  const COLORS = {
+    document: "#8b5cf6",
+    section: "#22c55e",
+    entity: "#f59e0b",
+    reference: "#ef4444"
+  };
+  const EDGE_COLORS = {
+    contains: "#22c55e",
+    mentions: "#f59e0b",
+    links_to: "#ef4444",
+    co_occurs: "#64748b"
+  };
+  const RADIUS = { document: 13, section: 9, entity: 6, reference: 6 };
+
+  const nodes = data.nodes.map((node) => {
+    const start = initial[node.id] || { x: W / 2, y: H / 2 };
+    return {
+      ...node,
+      x: Math.max(30, Math.min(W - 30, start.x / SERVER_W * W + (Math.random() - 0.5) * 12)),
+      y: Math.max(30, Math.min(H - 30, start.y + (Math.random() - 0.5) * 12)),
+      vx: 0,
+      vy: 0,
+      radius: RADIUS[node.kind] || 7
+    };
+  });
+  const index = new Map(nodes.map((node, i) => [node.id, i]));
+  const links = data.edges
+    .filter((edge) => index.has(edge.source) && index.has(edge.target))
+    .map((edge) => ({ source: index.get(edge.source), target: index.get(edge.target), relation: edge.relation }));
+
+  const edgeLayer = document.createElementNS(NS, "g");
+  const nodeLayer = document.createElementNS(NS, "g");
+  viewport.append(edgeLayer, nodeLayer);
+
+  const edgeEls = links.map((link) => {
+    const line = document.createElementNS(NS, "line");
+    line.setAttribute("class", `graph-edge edge-${link.relation}`);
+    line.setAttribute("stroke", EDGE_COLORS[link.relation] || "#64748b");
+    line.setAttribute("stroke-width", link.relation === "co_occurs" ? "1" : "1.5");
+    line.setAttribute("stroke-opacity", "0.62");
+    if (link.relation === "co_occurs") line.setAttribute("stroke-dasharray", "4 5");
+    edgeLayer.append(line);
+    return line;
+  });
+
+  const nodeEls = nodes.map((node) => {
+    const group = document.createElementNS(NS, "g");
+    group.setAttribute("class", `graph-node node-${node.kind}`);
+    group.style.cursor = "grab";
+    const circle = document.createElementNS(NS, "circle");
+    circle.setAttribute("r", String(node.radius));
+    circle.setAttribute("fill", COLORS[node.kind] || "#94a3b8");
+    circle.setAttribute("stroke", "#f8fafc");
+    circle.setAttribute("stroke-width", node.kind === "document" ? "2" : "1.2");
+    const label = document.createElementNS(NS, "text");
+    label.setAttribute("class", "graph-label");
+    label.setAttribute("x", String(node.radius + 7));
+    label.setAttribute("dominant-baseline", "middle");
+    label.textContent = node.label.length > 28 ? node.label.slice(0, 27) + "…" : node.label;
+    const title = document.createElementNS(NS, "title");
+    title.textContent = `${node.label} (${node.kind})`;
+    group.append(circle, label, title);
+    nodeLayer.append(group);
+    return { group, circle, label };
+  });
+
+  let alpha = 1;
+  let running = true;
+  let dragging = null;
+  let panning = null;
+  let tx = 0;
+  let ty = 0;
+  let scale = 1;
+
+  const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+  const updateTransform = () => {
+    viewport.setAttribute("transform", `translate(${tx} ${ty}) scale(${scale})`);
+  };
+  const draw = () => {
+    links.forEach((link, i) => {
+      const a = nodes[link.source];
+      const b = nodes[link.target];
+      const line = edgeEls[i];
+      line.setAttribute("x1", String(a.x));
+      line.setAttribute("y1", String(a.y));
+      line.setAttribute("x2", String(b.x));
+      line.setAttribute("y2", String(b.y));
+    });
+    nodes.forEach((node, i) => {
+      const item = nodeEls[i];
+      item.group.setAttribute("transform", `translate(${node.x} ${node.y})`);
+    });
+  };
+  const step = () => {
+    if (!running) return;
+    alpha *= 0.985;
+    for (const node of nodes) {
+      node.vx *= 0.82;
+      node.vy *= 0.82;
+    }
+    for (let i = 0; i < nodes.length; i += 1) {
+      for (let j = i + 1; j < nodes.length; j += 1) {
+        const a = nodes[i];
+        const b = nodes[j];
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let d2 = dx * dx + dy * dy;
+        if (d2 < 1) {
+          dx = (Math.random() - 0.5) * 2;
+          dy = (Math.random() - 0.5) * 2;
+          d2 = 1;
+        }
+        const distance = Math.sqrt(d2);
+        const force = Math.min(9000 / d2, 22);
+        const fx = (dx / distance) * force;
+        const fy = (dy / distance) * force;
+        a.vx -= fx;
+        a.vy -= fy;
+        b.vx += fx;
+        b.vy += fy;
+      }
+    }
+    for (const link of links) {
+      const a = nodes[link.source];
+      const b = nodes[link.target];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const distance = Math.hypot(dx, dy) || 1;
+      const desired = link.relation === "co_occurs" ? 130 : 95;
+      const force = (distance - desired) * 0.004;
+      const fx = (dx / distance) * force;
+      const fy = (dy / distance) * force;
+      a.vx += fx;
+      a.vy += fy;
+      b.vx -= fx;
+      b.vy -= fy;
+    }
+    for (const node of nodes) {
+      node.vx += (W / 2 - node.x) * 0.0007;
+      node.vy += (H / 2 - node.y) * 0.0007;
+      node.vx = clamp(node.vx, -18, 18);
+      node.vy = clamp(node.vy, -18, 18);
+      if (!dragging || dragging.node !== node) {
+        node.x = clamp(node.x + node.vx, 24, W - 24);
+        node.y = clamp(node.y + node.vy, 24, H - 24);
+      }
+    }
+    draw();
+    if (alpha < 0.035 && !dragging) {
+      running = false;
+      status.textContent = "раскладка стабилизирована";
+      return;
+    }
+    requestAnimationFrame(step);
+  };
+  const restart = () => {
+    alpha = 1;
+    running = true;
+    status.textContent = "симуляция";
+    requestAnimationFrame(step);
+  };
+
+  const point = (event) => {
+    const matrix = viewport.getScreenCTM();
+    if (!matrix) return { x: 0, y: 0 };
+    return new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+  };
+
+  nodes.forEach((node, i) => {
+    const group = nodeEls[i].group;
+    group.addEventListener("pointerdown", (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      dragging = { node, pointerId: event.pointerId };
+      group.style.cursor = "grabbing";
+      svg.setPointerCapture(event.pointerId);
+      status.textContent = "перетаскивание";
+      restart();
+    });
+  });
+
+  svg.addEventListener("pointermove", (event) => {
+    if (dragging) {
+      const p = point(event);
+      dragging.node.x = clamp(p.x, 24, W - 24);
+      dragging.node.y = clamp(p.y, 24, H - 24);
+      draw();
+    } else if (panning) {
+      const rect = svg.getBoundingClientRect();
+      tx += (event.clientX - panning.x) * (W / rect.width);
+      ty += (event.clientY - panning.y) * (H / rect.height);
+      panning.x = event.clientX;
+      panning.y = event.clientY;
+      updateTransform();
+    }
+  });
+
+  const endPointer = () => {
+    if (dragging) {
+      nodeEls[nodes.indexOf(dragging.node)].group.style.cursor = "grab";
+      dragging = null;
+      restart();
+    }
+    panning = null;
+  };
+  svg.addEventListener("pointerup", endPointer);
+  svg.addEventListener("pointercancel", endPointer);
+
+  svg.addEventListener("pointerdown", (event) => {
+    if (event.target !== svg) return;
+    panning = { x: event.clientX, y: event.clientY };
+    svg.setPointerCapture(event.pointerId);
+    svg.style.cursor = "grabbing";
+  });
+
+  svg.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.12 : 0.89;
+    scale = clamp(scale * factor, 0.35, 2.8);
+    updateTransform();
+  }, { passive: false });
+
+  document.getElementById("graph-restart").addEventListener("click", restart);
+  document.getElementById("graph-labels").addEventListener("click", () => {
+    stage.classList.toggle("show-labels");
+  });
+  document.getElementById("graph-reset").addEventListener("click", () => {
+    tx = 0;
+    ty = 0;
+    scale = 1;
+    updateTransform();
+    nodes.forEach((node) => {
+      const start = initial[node.id] || { x: W / 2, y: H / 2 };
+      node.x = clamp(start.x / SERVER_W * W, 24, W - 24);
+      node.y = clamp(start.y, 24, H - 24);
+      node.vx = 0;
+      node.vy = 0;
+    });
+    draw();
+    status.textContent = "сброшено";
+  });
+
+  draw();
+  restart();
+})();
+</script>
 
 <section class="grid-2">
   <div class="panel">

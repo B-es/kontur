@@ -5,7 +5,8 @@
   <div>
     <h1>Воздействия</h1>
     <p class="muted">Что нужно проверить после подтверждённых семантических изменений.</p>
-    <p class="muted">Воздействие — это зависимое место в другом документе (например, введение суммирует главу). Оно создаётся только после подтверждения изменения человеком и показывает, что именно проверить и, возможно, обновить.</p>
+    <p class="muted">Воздействие — это зависимое место, которое нужно проверить после подтверждённого изменения. Оно может быть в том же документе (например, введение и заключение монолита) или в другом документе той же работы. Создаётся только после подтверждения человеком.</p>
+    <p class="muted">Проверка связи показывает, существует ли ещё раздел-источник и не изменился ли он после создания воздействия.</p>
   </div>
   <form class="filters" method="get" action="/impacts" data-autosubmit="impacts-filter">
     <select name="status">
@@ -21,17 +22,18 @@
 <section class="panel">
 {% if impacts %}
 <table>
-  <thead><tr><th>Цель</th><th>Изменение</th><th>Связь</th><th>Важность</th><th>Приоритет</th><th>Причина</th><th>Рекомендация</th><th>Статус</th><th></th></tr></thead>
+  <thead><tr><th>Источник</th><th>Цель</th><th>Изменение</th><th>Связь</th><th>Проверка</th><th>Важность</th><th>Приоритет</th><th>Причина</th><th>Статус</th><th></th></tr></thead>
   <tbody>
   {% for impact in impacts %}
     <tr>
-      <td><a href="/documents/{{ impact.target_path|urlquote }}">{{ impact.target_path }}</a><br><span class="muted">{{ impact.target_heading }}</span></td>
+      <td>{{ impact.source_path }}<br><span class="muted">{{ impact.source_heading }}</span><br><span class="tag {{ 'ok' if impact.source_ok else 'danger' }}">{{ impact.source_message }}</span></td>
+      <td><a href="/documents/{{ impact.target_path|urlquote }}">{{ impact.target_path }}</a><br><span class="muted">{{ impact.target_heading }}</span><br><span class="tag {{ 'ok' if impact.target_ok else 'danger' }}">{{ impact.target_message }}</span></td>
       <td><a href="/changes/{{ impact.change_id }}">#{{ impact.change_id }}</a></td>
       <td>{{ impact.relation }}</td>
+      <td>{% if impact.source_path == impact.target_path %}в этом документе{% else %}в другом документе{% endif %}</td>
       <td><span class="tag sev-{{ impact.severity }}">{{ impact.severity_label }}</span></td>
       <td>{{ impact.priority }}</td>
-      <td>{{ impact.reason }}</td>
-      <td>{{ impact.recommendation }}</td>
+      <td>{{ impact.reason }}<br><span class="muted">{{ impact.recommendation }}</span></td>
       <td>{{ impact.status_label }}</td>
       <td>
         {% if impact.status == "open" %}

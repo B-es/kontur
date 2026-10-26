@@ -23,6 +23,7 @@ Severity = Literal["low", "medium", "high"]
 ChangeStatus = Literal["pending", "confirmed", "rejected"]
 ImpactStatus = Literal["open", "resolved", "dismissed"]
 DocumentRole = Literal["summary", "body"]
+WorkKind = Literal["group", "monolith"]
 
 CHANGE_TYPES: tuple[str, ...] = (
     "cosmetic",
@@ -51,6 +52,11 @@ SEVERITY_LABELS: dict[str, str] = {
     "low": "низкая",
     "medium": "средняя",
     "high": "высокая",
+}
+
+WORK_KIND_LABELS: dict[str, str] = {
+    "group": "Папка-группа",
+    "monolith": "Монолит",
 }
 
 STATUS_LABELS: dict[str, str] = {
@@ -170,6 +176,15 @@ class Impact:
     status: ImpactStatus
     created_at: str
     resolved_at: str | None = None
+    source_path: str = ""
+    source_block_key: str | None = None
+    source_heading: str = ""
+    source_version: int = 0
+    target_block_key: str | None = None
+    source_ok: bool = True
+    source_message: str = ""
+    target_ok: bool = True
+    target_message: str = ""
 
     @property
     def severity_label(self) -> str:
@@ -189,6 +204,7 @@ class ImpactDraft:
     recommendation: str
     severity: Severity
     priority: int
+    target_block_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,6 +253,28 @@ class DependencyEdge:
     source: str
     target: str
     relation: str = "summarizes"
+    source_block_key: str | None = None
+    target_block_key: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Work:
+    """A derived grouping of documents: a folder-group or a monolith file."""
+
+    key: str
+    title: str
+    kind: WorkKind
+    root: str
+    documents: tuple[str, ...]
+    summary_documents: tuple[str, ...]
+
+    @property
+    def kind_label(self) -> str:
+        return WORK_KIND_LABELS.get(self.kind, self.kind)
+
+    @property
+    def document_count(self) -> int:
+        return len(self.documents)
 
 
 @dataclass(frozen=True, slots=True)
