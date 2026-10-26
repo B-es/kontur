@@ -18,8 +18,13 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-ROLES = ("admin", "mentor", "author")
-ROLE_LABELS = {"admin": "Администратор", "mentor": "Наставник", "author": "Автор"}
+ROLES = ("admin", "mentor", "author", "reviewer")
+ROLE_LABELS = {
+    "admin": "Администратор",
+    "mentor": "Наставник",
+    "author": "Автор",
+    "reviewer": "Рецензент",
+}
 
 
 def _now() -> str:

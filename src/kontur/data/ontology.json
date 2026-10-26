@@ -98,7 +98,9 @@
         { "name": "files_changed", "type": "int" },
         { "name": "is_merge", "type": "bool" },
         { "name": "parent_count", "type": "int" },
-        { "name": "parents", "type": "string" }
+        { "name": "parents", "type": "string" },
+        { "name": "branches", "type": "string" },
+        { "name": "tags", "type": "string" }
       ],
       "links": [
         { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },

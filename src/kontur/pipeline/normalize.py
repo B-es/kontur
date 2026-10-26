@@ -120,6 +120,8 @@ def build_ocel(
                     Attribute(name="is_merge", value=commit.is_merge),
                     Attribute(name="parent_count", value=len(commit.parents)),
                     Attribute(name="parents", value=",".join(commit.parents)),
+                    Attribute(name="branches", value=",".join(getattr(commit, "branches", ()))),
+                    Attribute(name="tags", value=",".join(getattr(commit, "tags", ()))),
                 ),
                 links=tuple(links),
             )

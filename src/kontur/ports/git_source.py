@@ -37,6 +37,8 @@ class RawCommit:
     files: tuple[RawFileChange, ...] = ()
     insertions: int = 0
     deletions: int = 0
+    branches: tuple[str, ...] = ()
+    tags: tuple[str, ...] = ()
 
     @property
     def is_merge(self) -> bool:

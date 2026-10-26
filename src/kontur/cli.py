@@ -31,7 +31,11 @@ from .pipeline.conformance import (
     write_conformance_csv,
 )
 from .pipeline.dataset import verify_dataset, write_dataset
-from .pipeline.extract import extract_repository
+from .pipeline.dictionaries import build_dictionaries, write_dictionaries
+from .pipeline.extract import ExtractionResult, extract_repository
+from .pipeline.journal import ExtractionJournal
+from .pipeline.privacy import delete_participant, write_deletion_report
+from .pipeline.quarantine import quarantine_unknown_events
 from .pipeline.platform import augment_with_platform
 from .pipeline.quality import build_quality_report, write_quality_report
 from .pipeline.reports import (
@@ -63,13 +67,34 @@ def _cmd_extract(args: argparse.Namespace) -> int:
         kind=args.kind,
         deadline=args.deadline,
     )
-    result = extract_repository(
-        repo=repo,
-        work=work,
-        rev=args.rev,
-        salt=args.salt,
-        alias_vault=AliasVault(args.alias_vault) if args.alias_vault else None,
-    )
+    try:
+        result = extract_repository(
+            repo=repo,
+            work=work,
+            rev=args.rev,
+            salt=args.salt,
+            alias_vault=AliasVault(args.alias_vault) if args.alias_vault else None,
+        )
+    except Exception as exc:
+        if args.journal:
+            ExtractionJournal(args.journal).append(
+                work=work.id, source=str(repo), stage="extract", error=str(exc)
+            )
+        raise
+    if args.quarantine:
+        quarantined = quarantine_unknown_events(result.log, path=args.quarantine)
+        if quarantined.removed:
+            result = ExtractionResult(
+                log=quarantined.log,
+                repo=result.repo,
+                rev=result.rev,
+                commits_in_git=result.commits_in_git,
+                commits_extracted=result.commits_extracted,
+                duration_seconds=result.duration_seconds,
+                warnings=result.warnings
+                + (f"quarantined unknown events: {len(quarantined.removed)}",),
+            )
+            print(f"quarantine:      {len(quarantined.removed)} event(s) -> {args.quarantine}")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -342,6 +367,30 @@ def _cmd_agents(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_dictionaries(args: argparse.Namespace) -> int:
+    log = OcelLog.read(args.ocel)
+    data = build_dictionaries(log, model_ids=tuple(args.model_id))
+    write_dictionaries(data, args.out)
+    print(f"works: {len(data['works'])}")
+    print(f"students: {len(data['students'])}")
+    print(f"checkpoints: {len(data['checkpoints'])}")
+    print(f"out: {args.out}")
+    return 0
+
+
+def _cmd_delete_participant(args: argparse.Namespace) -> int:
+    log = OcelLog.read(args.ocel)
+    result = delete_participant(log, args.participant_id)
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    result.log.write(args.out)
+    if args.report:
+        write_deletion_report(result, args.report)
+    print(f"participant: {args.participant_id}")
+    print(f"removed_events: {result.removed_events}")
+    print(f"out: {args.out}")
+    return 0
+
+
 def _cmd_report(args: argparse.Namespace) -> int:
     log = OcelLog.read(args.ocel)
     model = NormativeModel.read(args.model) if args.model else load_builtin_model()
@@ -445,6 +494,8 @@ def build_parser() -> argparse.ArgumentParser:
     extract.add_argument("--rev", default="HEAD", help="Git revision or range (default: HEAD)")
     extract.add_argument("--salt", default=_default_salt(), help="pseudonymization salt")
     extract.add_argument("--alias-vault", default=None, help="optional encrypted alias vault path")
+    extract.add_argument("--journal", default=None, help="optional extraction error journal (JSONL)")
+    extract.add_argument("--quarantine", default=None, help="optional quarantine JSONL for unknown event types")
     extract.set_defaults(func=_cmd_extract)
 
     validate = subparsers.add_parser("validate", help="validate an OCEL JSON file")
@@ -586,7 +637,7 @@ def build_parser() -> argparse.ArgumentParser:
     user_add.add_argument("--db", default=None, help="users SQLite path")
     user_add.add_argument("--login", required=True)
     user_add.add_argument("--password", required=True)
-    user_add.add_argument("--role", choices=("admin", "mentor", "author"), default="author")
+    user_add.add_argument("--role", choices=("admin", "mentor", "author", "reviewer"), default="author")
     user_add.add_argument("--name", default="")
     user_add.set_defaults(func=_cmd_user_add)
 
@@ -595,6 +646,21 @@ def build_parser() -> argparse.ArgumentParser:
     backup.add_argument("--out", default=None, help="backup ZIP path")
     backup.add_argument("--verify", default=None, help="verify an existing backup ZIP")
     backup.set_defaults(func=_cmd_backup)
+
+    dictionaries = subparsers.add_parser("dictionaries", help="export work/student/checkpoint dictionaries")
+    dictionaries.add_argument("--ocel", required=True)
+    dictionaries.add_argument("--model-id", action="append", default=[])
+    dictionaries.add_argument("--out", required=True)
+    dictionaries.set_defaults(func=_cmd_dictionaries)
+
+    delete_participant_parser = subparsers.add_parser(
+        "delete-participant", help="remove a participant and keep anonymized aggregates"
+    )
+    delete_participant_parser.add_argument("--ocel", required=True)
+    delete_participant_parser.add_argument("--participant-id", required=True)
+    delete_participant_parser.add_argument("--out", required=True)
+    delete_participant_parser.add_argument("--report", default=None)
+    delete_participant_parser.set_defaults(func=_cmd_delete_participant)
 
     return parser
 

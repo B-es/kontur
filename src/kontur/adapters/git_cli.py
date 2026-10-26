@@ -80,6 +80,7 @@ class GitCliSource:
         )
         text = result.stdout.decode("utf-8", errors="replace")
         records = [record for record in text.split(_RECORD) if record.strip()]
+        branches, tags = self._refs()
         commits: list[RawCommit] = []
         for record in records:
             fields = record.lstrip("\n").split(_FIELD, 6)
@@ -101,6 +102,8 @@ class GitCliSource:
                     files=files,
                     insertions=sum(change.insertions for change in files),
                     deletions=sum(change.deletions for change in files),
+                    branches=branches.get(sha, ()),
+                    tags=tags.get(sha, ()),
                 )
             )
         # Keep Git's topo-order.  A secondary sort by SHA would reorder commits
@@ -108,6 +111,34 @@ class GitCliSource:
         # contract; sort stably by committer time only.
         commits.sort(key=lambda commit: _utc_key(commit.committer_date))
         return commits
+
+    def _refs(self) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
+        """Map commit SHA to local branches and tags without extra process per commit."""
+        result = self._run(
+            [
+                "for-each-ref",
+                "--format=%(objectname) %(*objectname) %(refname)",
+                "refs/heads",
+                "refs/tags",
+            ]
+        )
+        branches: dict[str, list[str]] = {}
+        tags: dict[str, list[str]] = {}
+        for line in result.stdout.decode("utf-8", errors="replace").splitlines():
+            parts = line.split(" ", 2)
+            if len(parts) != 3:
+                continue
+            object_sha, peeled_sha, ref = parts
+            sha = peeled_sha or object_sha
+            name = ref.split("/", 2)[-1]
+            if ref.startswith("refs/heads/"):
+                branches.setdefault(sha, []).append(name)
+            elif ref.startswith("refs/tags/"):
+                tags.setdefault(sha, []).append(name)
+        return (
+            {sha: tuple(sorted(set(names))) for sha, names in branches.items()},
+            {sha: tuple(sorted(set(names))) for sha, names in tags.items()},
+        )
 
     def _file_changes(self, sha: str, is_merge: bool) -> tuple[RawFileChange, ...]:
         # ``git diff-tree`` without ``-m`` shows no files for a merge.  Merge
