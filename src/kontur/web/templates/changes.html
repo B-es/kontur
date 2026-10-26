@@ -18,14 +18,59 @@
   </form>
 </section>
 
+{% if pending_tabs %}
+<section class="panel change-tabs-panel">
+  <div class="panel-head">
+    <div>
+      <h2>Неподтверждённые изменения</h2>
+      <p class="muted">Переключайтесь между кандидатами, не покидая страницу.</p>
+    </div>
+    <span class="muted">{{ pending_tabs|length }} шт.</span>
+  </div>
+  <nav class="change-tabs" aria-label="Неподтверждённые изменения">
+    {% for tab in pending_tabs %}
+    <a class="change-tab {{ 'active' if selected and selected.id == tab.id else '' }}"
+       href="/changes?status=pending&change={{ tab.id }}{% if doc_path %}&doc={{ doc_path|urlquote }}{% endif %}">
+      <span class="change-tab-top">
+        <span class="change-tab-id">#{{ tab.id }}</span>
+        <span class="tag sev-{{ tab.severity }}">{{ tab.severity_label }}</span>
+      </span>
+      <span class="change-tab-doc">{{ tab.doc_path }}</span>
+      <span class="change-tab-summary">{{ tab.summary }}</span>
+    </a>
+    {% endfor %}
+  </nav>
+</section>
+{% endif %}
+
+{% if selected %}
+<section class="panel selected-change">
+  <div class="panel-head">
+    <div>
+      <p class="crumbs"><a href="/changes">Изменения</a> / #{{ selected.id }}</p>
+      <h2>{{ selected.heading_path }}</h2>
+      <p class="muted">
+        {{ selected.doc_path }} · {{ selected.type_label }} ·
+        важность: <span class="tag sev-{{ selected.severity }}">{{ selected.severity_label }}</span> ·
+        уверенность {{ "%.0f"|format(selected.confidence * 100) }}% ·
+        {{ selected.status_label }}
+      </p>
+    </div>
+  </div>
+</section>
+{% with change=selected %}
+{% include "_change_detail.html" %}
+{% endwith %}
+{% endif %}
+
 <section class="panel">
 {% if changes %}
 <table>
   <thead><tr><th>#</th><th>Документ</th><th>Блок</th><th>Тип</th><th>Важность</th><th>Уверенность</th><th>Статус</th><th>Кратко</th></tr></thead>
   <tbody>
   {% for change in changes %}
-    <tr>
-      <td><a href="/changes/{{ change.id }}">{{ change.id }}</a></td>
+    <tr class="{{ 'selected' if selected and selected.id == change.id else '' }}">
+      <td><a href="/changes?status={{ status or 'pending' }}&change={{ change.id }}">{{ change.id }}</a></td>
       <td>{{ change.doc_path }}</td>
       <td>{{ change.heading_path }}</td>
       <td>{{ change.type_label }}</td>

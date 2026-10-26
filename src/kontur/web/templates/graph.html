@@ -1,6 +1,19 @@
 {% extends "base.html" %}
 {% block title %}Граф: {{ document.title }} · Контур{% endblock %}
 {% block content %}
+{% set node_colors = {
+  "document": ("#8b5cf6", "#c4b5fd", "#f5f3ff"),
+  "section": ("#22c55e", "#86efac", "#dcfce7"),
+  "entity": ("#f59e0b", "#fcd34d", "#fef3c7"),
+  "reference": ("#ef4444", "#fca5a5", "#fee2e2")
+} %}
+{% set fallback_colors = ("#64748b", "#94a3b8", "#e2e8f0") %}
+{% set edge_colors = {
+  "contains": "#22c55e",
+  "mentions": "#f59e0b",
+  "links_to": "#ef4444",
+  "co_occurs": "#64748b"
+} %}
 <section class="page-head">
   <div>
     <p class="crumbs"><a href="/documents">Документы</a> / <a href="/documents/{{ document.path|urlquote }}">{{ document.path }}</a> / граф</p>
@@ -23,41 +36,64 @@
     <span class="muted">узлы — разделы, термины и ссылки; рёбра — связи между ними</span>
   </div>
   <div class="graph-legend">
-    <span><i class="legend-dot kind-document"></i> документ</span>
-    <span><i class="legend-dot kind-section"></i> раздел</span>
-    <span><i class="legend-dot kind-entity"></i> сущность</span>
-    <span><i class="legend-dot kind-reference"></i> ссылка</span>
-    <span><i class="legend-line rel-contains"></i> содержит</span>
-    <span><i class="legend-line rel-mentions"></i> упоминает</span>
-    <span><i class="legend-line rel-links_to"></i> ссылается</span>
-    <span><i class="legend-line rel-co_occurs"></i> рядом</span>
+    <span><i class="legend-dot" style="background:#8b5cf6"></i> документ</span>
+    <span><i class="legend-dot" style="background:#22c55e"></i> раздел</span>
+    <span><i class="legend-dot" style="background:#f59e0b"></i> сущность</span>
+    <span><i class="legend-dot" style="background:#ef4444"></i> ссылка</span>
+    <span><i class="legend-line" style="border-color:#22c55e"></i> содержит</span>
+    <span><i class="legend-line" style="border-color:#f59e0b"></i> упоминает</span>
+    <span><i class="legend-line" style="border-color:#ef4444"></i> ссылается</span>
+    <span><i class="legend-line" style="border-color:#64748b;border-top-style:dashed"></i> рядом</span>
   </div>
 
   <div class="graph-scroll">
-    <svg class="document-graph" viewBox="0 0 {{ layout.width }} {{ layout.height }}" role="img" aria-label="Граф сущностей документа {{ document.title }}">
+    <svg class="document-graph obsidian-graph" viewBox="0 0 {{ layout.width }} {{ layout.height }}" role="img" aria-label="Граф сущностей документа {{ document.title }}">
       <defs>
         <marker id="graph-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a918b"></path>
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"></path>
         </marker>
       </defs>
+      <rect width="{{ layout.width }}" height="{{ layout.height }}" fill="#17191f"></rect>
       {% for item in layout.edges %}
-        <line
-          x1="{{ '%.1f'|format(item.x1) }}" y1="{{ '%.1f'|format(item.y1) }}"
-          x2="{{ '%.1f'|format(item.x2) }}" y2="{{ '%.1f'|format(item.y2) }}"
+        {% set stroke = edge_colors.get(item.edge.relation, "#94a3b8") %}
+        {% set cx1 = item.x1 + (item.x2 - item.x1) * 0.45 %}
+        {% set cx2 = item.x1 + (item.x2 - item.x1) * 0.55 %}
+        <path
+          d="M {{ '%.1f'|format(item.x1) }} {{ '%.1f'|format(item.y1) }} C {{ '%.1f'|format(cx1) }} {{ '%.1f'|format(item.y1) }}, {{ '%.1f'|format(cx2) }} {{ '%.1f'|format(item.y2) }}, {{ '%.1f'|format(item.x2) }} {{ '%.1f'|format(item.y2) }}"
           class="graph-edge edge-{{ item.edge.relation }}"
+          fill="none"
+          stroke="{{ stroke }}"
+          stroke-width="1.2"
+          opacity="0.55"
+          {% if item.edge.relation == "co_occurs" %}stroke-dasharray="4 5"{% endif %}
           marker-end="url(#graph-arrow)">
           <title>{{ item.edge.relation_label }}</title>
-        </line>
+        </path>
       {% endfor %}
       {% for item in layout.nodes %}
+        {% set colors = node_colors.get(item.node.kind, fallback_colors) %}
+        {% if item.node.kind == "document" %}
+          {% set radius = 13 %}
+        {% elif item.node.kind == "section" %}
+          {% set radius = 9 %}
+        {% else %}
+          {% set radius = 6 %}
+        {% endif %}
         <g class="graph-node node-{{ item.node.kind }}">
-          <rect
-            x="{{ '%.1f'|format(item.x - item.width / 2) }}"
-            y="{{ '%.1f'|format(item.y - item.height / 2) }}"
-            width="{{ '%.1f'|format(item.width) }}"
-            height="{{ '%.1f'|format(item.height) }}"
-            rx="8" ry="8"></rect>
-          <text x="{{ '%.1f'|format(item.x) }}" y="{{ '%.1f'|format(item.y) }}" text-anchor="middle" dominant-baseline="middle">{{ item.node.label[:34] }}{% if item.node.label|length > 34 %}…{% endif %}</text>
+          <circle
+            cx="{{ '%.1f'|format(item.x) }}"
+            cy="{{ '%.1f'|format(item.y) }}"
+            r="{{ radius }}"
+            fill="{{ colors[0] }}"
+            stroke="{{ colors[1] }}"
+            stroke-width="2"></circle>
+          <text
+            x="{{ '%.1f'|format(item.x + radius + 8) }}"
+            y="{{ '%.1f'|format(item.y) }}"
+            text-anchor="start"
+            dominant-baseline="middle"
+            fill="{{ colors[2] }}"
+            style="paint-order:stroke;stroke:#17191f;stroke-width:3px;stroke-linejoin:round">{{ item.node.label[:26] }}{% if item.node.label|length > 26 %}…{% endif %}</text>
           <title>{{ item.node.label }} ({{ item.node.kind|node_kind_label }}){% if item.node.detail %} — {{ item.node.detail }}{% endif %}</title>
         </g>
       {% endfor %}

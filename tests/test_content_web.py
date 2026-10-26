@@ -93,3 +93,56 @@ def test_reject_and_agents_and_scan_routes(tmp_path: Path) -> None:
     scan = client.post("/scan", follow_redirects=False)
     assert scan.status_code == 303
     assert client.get("/documents/unknown.md").status_code == 404
+
+
+def test_changes_page_has_tabs_and_inline_detail(tmp_path: Path) -> None:
+    client, project = _client(tmp_path)
+    _create(client, "intro.md", "# Введение\n")
+    _create(client, "chapter.md", "# Глава\n\nТочность 0.80.\n")
+    client.post(
+        "/documents/chapter.md/edit",
+        data={"content": "# Глава\n\nТочность 0.90.\n"},
+        follow_redirects=False,
+    )
+    change = project.list_changes(status="pending")[0]
+
+    page = client.get("/changes")
+    assert page.status_code == 200
+    assert "change-tabs" in page.text
+    assert "Неподтверждённые изменения" in page.text
+    assert "Что изменилось" in page.text
+    assert "Подтвердить изменение" in page.text
+
+    selected = client.get(f"/changes?change={change.id}")
+    assert selected.status_code == 200
+    assert f"#{change.id}" in selected.text
+    assert "change-tab active" in selected.text
+
+    confirmed = client.post(
+        f"/changes/{change.id}/confirm",
+        data={"next": "/changes?status=pending"},
+        follow_redirects=False,
+    )
+    assert confirmed.status_code == 303
+    assert confirmed.headers["location"].startswith("/changes?status=pending&message=")
+
+
+def test_graph_renders_visible_nodes_and_cache_busted_css(tmp_path: Path) -> None:
+    client, _ = _client(tmp_path)
+    _create(
+        client,
+        "graph.md",
+        "# Раздел\n\n**Термин** и [ссылка](other.md).\n\n## Подраздел\n\nЗначение 0.80.\n",
+    )
+
+    page = client.get("/documents/graph.md/graph")
+    assert page.status_code == 200
+    assert 'fill="#8b5cf6"' in page.text
+    assert 'fill="#22c55e"' in page.text
+    assert 'fill="#17191f"' in page.text
+    assert "<circle" in page.text
+    assert "style.css?v=3" in page.text
+
+    payload = client.get("/api/documents/graph.md/graph").json()
+    assert payload["stats"]["nodes"] >= 4
+    assert payload["stats"]["sections"] == 2

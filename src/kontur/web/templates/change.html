@@ -13,55 +13,9 @@
     </p>
   </div>
   <div class="actions">
-    {% if change.status == "pending" %}
-    <form method="post" action="/changes/{{ change.id }}/confirm">
-      <button class="primary" type="submit">Подтвердить изменение</button>
-    </form>
-    <form method="post" action="/changes/{{ change.id }}/reject">
-      <button type="submit">Отклонить</button>
-    </form>
-    {% endif %}
+    <a class="button" href="/changes?status=pending">К неподтверждённым</a>
   </div>
 </section>
 
-<section class="panel">
-  <h2>Что изменилось</h2>
-  <p>{{ change.summary }}</p>
-  <div class="diff-grid">
-    <div>
-      <h3>Было</h3>
-      <pre class="old">{{ change.old_text or "—" }}</pre>
-    </div>
-    <div>
-      <h3>Стало</h3>
-      <pre class="new">{{ change.new_text or "—" }}</pre>
-    </div>
-  </div>
-</section>
-
-<section class="panel">
-  <div class="panel-head"><h2>Воздействия</h2><a href="/impacts?status=all">все →</a></div>
-  {% if impacts %}
-  <table>
-    <thead><tr><th>Цель</th><th>Связь</th><th>Важность</th><th>Приоритет</th><th>Рекомендация</th><th>Статус</th></tr></thead>
-    <tbody>
-    {% for impact in impacts %}
-      <tr>
-        <td><a href="/documents/{{ impact.target_path|urlquote }}">{{ impact.target_path }}</a><br><span class="muted">{{ impact.target_heading }}</span></td>
-        <td>{{ impact.relation }}</td>
-        <td><span class="tag sev-{{ impact.severity }}">{{ impact.severity_label }}</span></td>
-        <td>{{ impact.priority }}</td>
-        <td>{{ impact.recommendation }}</td>
-        <td>{{ impact.status_label }}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-    <p class="muted">
-      {% if change.status == "confirmed" %}Воздействий нет: в проекте не найдено зависимых сводных документов.
-      {% else %}Воздействия появятся после подтверждения изменения.{% endif %}
-    </p>
-  {% endif %}
-</section>
+{% include "_change_detail.html" %}
 {% endblock %}

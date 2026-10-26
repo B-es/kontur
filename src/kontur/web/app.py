@@ -25,6 +25,18 @@ TEMPLATES_DIR = WEB_DIR / "templates"
 STATIC_DIR = WEB_DIR / "static"
 
 
+def _safe_next(value: str, fallback: str) -> str:
+    """Only allow same-site navigation after a change decision."""
+    if value.startswith("/changes") and not value.startswith("//"):
+        return value
+    return fallback
+
+
+def _redirect_with_message(url: str, message: str) -> RedirectResponse:
+    separator = "&" if "?" in url else "?"
+    return RedirectResponse(f"{url}{separator}message={quote(message)}", status_code=303)
+
+
 def create_app(
     root: str | Path,
     *,
@@ -159,10 +171,36 @@ def create_app(
     def changes(request: Request):
         status = request.query_params.get("status") or None
         doc_path = request.query_params.get("doc") or None
+        changes_list = project.store.list_changes(
+            status=status, doc_path=doc_path, limit=300
+        )
+        pending_tabs = project.store.list_changes(status="pending", limit=300)
+
+        selected = None
+        raw_selected = request.query_params.get("change")
+        if raw_selected:
+            try:
+                selected = project.store.get_change(int(raw_selected))
+            except ValueError:
+                selected = None
+        if selected is None and status in (None, "pending") and changes_list:
+            selected = changes_list[0]
+
+        impacts = (
+            project.store.list_impacts(change_id=selected.id) if selected else []
+        )
+        next_url = "/changes?status=pending"
+        if doc_path:
+            next_url += f"&doc={quote(doc_path)}"
+
         return render(
             request,
             "changes.html",
-            changes=project.store.list_changes(status=status, doc_path=doc_path, limit=300),
+            changes=changes_list,
+            pending_tabs=pending_tabs,
+            selected=selected,
+            impacts=impacts,
+            next_url=next_url,
             status=status or "",
             doc_path=doc_path or "",
         )
@@ -177,21 +215,21 @@ def create_app(
             "change.html",
             change=item,
             impacts=project.store.list_impacts(change_id=change_id),
+            next_url="/changes?status=pending",
         )
 
     @app.post("/changes/{change_id}/confirm")
-    def confirm_change(change_id: int):
+    def confirm_change(change_id: int, next: str = Form("")):
         try:
             change, impacts = project.decide_change(change_id, "confirmed")
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Изменение не найдено") from exc
         message = f"Подтверждено; создано воздействий: {len(impacts)}"
-        return RedirectResponse(
-            f"/changes/{change_id}?message={quote(message)}", status_code=303
-        )
+        target = _safe_next(next, "/changes?status=pending")
+        return _redirect_with_message(target, message)
 
     @app.post("/changes/{change_id}/reject")
-    def reject_change(change_id: int):
+    def reject_change(change_id: int, next: str = Form("")):
         try:
             _, reverted = project.reject_change(change_id)
         except KeyError as exc:
@@ -201,10 +239,8 @@ def create_app(
             if reverted
             else "Изменение отклонено"
         )
-        return RedirectResponse(
-            f"/changes/{change_id}?message={quote(message)}",
-            status_code=303,
-        )
+        target = _safe_next(next, "/changes?status=pending")
+        return _redirect_with_message(target, message)
 
     @app.get("/impacts", response_class=HTMLResponse)
     def impacts(request: Request):
