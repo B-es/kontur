@@ -13,7 +13,7 @@ from . import __version__
 from .adapters.platform_http import create_platform_source
 from .adapters.sqlite_store import SqliteStore
 from .domain.auth import AuthStore
-from .domain.bpmn import import_bpmn, write_pnml
+from .domain.bpmn import import_bpmn, import_pnml, write_pnml
 from .domain.security import AliasVault
 from .domain.normative import (
     NormativeModel,
@@ -286,7 +286,7 @@ def _cmd_extract_platform(args: argparse.Namespace) -> int:
 
 
 def _cmd_bpmn_import(args: argparse.Namespace) -> int:
-    model = import_bpmn(args.bpmn, model_id=args.model_id)
+    model = import_pnml(args.bpmn, model_id=args.model_id) if args.from_pnml else import_bpmn(args.bpmn, model_id=args.model_id)
     output = Path(args.out)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
@@ -534,6 +534,7 @@ def build_parser() -> argparse.ArgumentParser:
     bpmn_import.add_argument("--out", required=True, help="output model JSON")
     bpmn_import.add_argument("--model-id", default="bpmn-import")
     bpmn_import.add_argument("--pnml", default=None, help="optional PNML output")
+    bpmn_import.add_argument("--from-pnml", action="store_true", help="import PNML instead of BPMN")
     bpmn_import.set_defaults(func=_cmd_bpmn_import)
 
     trajectory = subparsers.add_parser("trajectory", help="compute trajectory metrics for each work")

@@ -12,7 +12,7 @@ from kontur.adapters.platform_http import GitHubSource
 from kontur.adapters.sqlite_store import SqliteStore
 from kontur.cli import main
 from kontur.domain.auth import AuthStore
-from kontur.domain.bpmn import import_bpmn
+from kontur.domain.bpmn import import_bpmn, import_pnml, write_pnml
 from kontur.domain.normative import load_builtin_model
 from kontur.domain.work import WorkSpec
 from kontur.pipeline.conformance import conform_batch, write_conformance_csv
@@ -165,6 +165,9 @@ def test_cli_bpmn_and_backup(tmp_path):
     assert main(["bpmn-import", "--bpmn", str(bpmn), "--out", str(model_path)]) == 0
     assert json.loads(model_path.read_text(encoding="utf-8"))["transitions"]
     assert import_bpmn(bpmn).transitions
+    pnml = tmp_path / "process.pnml"
+    write_pnml(import_bpmn(bpmn), pnml)
+    assert import_pnml(pnml).transitions
 
     root = tmp_path / "project"
     (root / "documents").mkdir(parents=True)

@@ -25,7 +25,7 @@
 - **S3. Хранение.** OCEL 2.0 JSON, XES, SQLite; связи объект–объект; реестр
   версий датасета с SHA-256 и запросы по событиям/объектам.
 - **S4. Соответствие.** нормативная OCPN-модель в JSON, импорт BPMN-подмножества,
-  экспорт PNML, A*-выравнивание, взвешенная стоимость `C`, `C0`, fitness,
+  импорт PNML, экспорт PNML, A*-выравнивание, взвешенная стоимость `C`, `C0`, fitness,
   четыре класса нарушений, лимит состояний, batch и CSV.
 - **S5. Траектория.** акты (30 минут, роль, артефакт, ветка), RLE, интенсивность
   `I`, энтропия ролей `H`, регулярность `R` по дневным бинам.
@@ -125,8 +125,9 @@ py -3.12 -m kontur conform --ocel out\w1\ocel.json --model src\kontur\data\norma
 # S1: API-обогащение (нужен токен; без токена работает только публичный API)
 py -3.12 -m kontur extract-platform --repo C:\path\to\repo --platform github --repo-slug owner/repo --out out\w1
 
-# S4: BPMN-подмножество -> нормативная модель / PNML
+# S4: BPMN-подмножество или PNML -> нормативная модель / PNML
 py -3.12 -m kontur bpmn-import --bpmn process.bpmn --out models\process.json --pnml models\process.pnml
+py -3.12 -m kontur bpmn-import --bpmn process.pnml --from-pnml --out models\process.json
 
 # S5: траектория
 py -3.12 -m kontur trajectory --ocel out\w1\ocel.json --out out\w1\trajectory.csv

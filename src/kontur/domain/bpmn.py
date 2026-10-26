@@ -159,4 +159,102 @@ def write_pnml(model: NormativeModel, path: str | Path) -> None:
         for place, count in transition.produces:
             ET.SubElement(page, "arc", {"id": f"a_{transition.id}_{place}_out", "source": transition.id, "target": place, "weight": str(count)})
     ET.indent(root, space="  ")
+    ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+
+
+def _pnml_text(element: ET.Element, tag: str) -> str:
+    for child in element:
+        if _tag(child) != tag:
+            continue
+        if (child.text or "").strip():
+            return (child.text or "").strip()
+        for nested in child.iter():
+            if _tag(nested) == "text" and (nested.text or "").strip():
+                return (nested.text or "").strip()
+    return ""
+
+
+def import_pnml(path: str | Path, *, model_id: str = "pnml-import", version: str = "1") -> NormativeModel:
+    """Import a flat PNML net (places, transitions, arcs, optional markings)."""
+    try:
+        root = ET.parse(path).getroot()
+    except Exception as exc:
+        raise BpmnImportError(f"cannot parse PNML: {exc}") from exc
+
+    places: list[str] = []
+    transitions_raw: list[tuple[str, str]] = []
+    arcs: list[tuple[str, str]] = []
+    initial: dict[str, int] = {}
+    final: dict[str, int] = {}
+
+    for element in root.iter():
+        tag = _tag(element)
+        if tag == "place":
+            place_id = element.get("id", "")
+            if not place_id:
+                raise BpmnImportError("PNML place without id")
+            places.append(place_id)
+            marking = _pnml_text(element, "initialMarking")
+            if marking:
+                try:
+                    initial[place_id] = int(marking)
+                except ValueError as exc:
+                    raise BpmnImportError(f"invalid initialMarking for {place_id}") from exc
+        elif tag == "transition":
+            transition_id = element.get("id", "")
+            if not transition_id:
+                raise BpmnImportError("PNML transition without id")
+            label = _pnml_text(element, "name") or transition_id
+            transitions_raw.append((transition_id, label))
+        elif tag == "arc":
+            source = element.get("source", "")
+            target = element.get("target", "")
+            if source and target:
+                arcs.append((source, target))
+
+    if not places:
+        raise BpmnImportError("PNML has no places")
+    places_set = set(places)
+    transition_ids = {item[0] for item in transitions_raw}
+    consumes: dict[str, dict[str, int]] = {item[0]: {} for item in transitions_raw}
+    produces: dict[str, dict[str, int]] = {item[0]: {} for item in transitions_raw}
+    for source, target in arcs:
+        if source in places_set and target in transition_ids:
+            consumes[target][source] = consumes[target].get(source, 0) + 1
+        elif source in transition_ids and target in places_set:
+            produces[source][target] = produces[source].get(target, 0) + 1
+        else:
+            raise BpmnImportError(f"PNML arc {source!r} -> {target!r} has unknown endpoint")
+
+    if not initial:
+        start = "p_start" if "p_start" in places_set else places[0]
+        initial = {start: 1}
+    if not final:
+        end = "p_end" if "p_end" in places_set else places[-1]
+        final = {end: 1}
+
+    transitions = []
+    for transition_id, label in transitions_raw:
+        transitions.append(
+            Transition(
+                id=transition_id,
+                label=label,
+                consumes=normalize_marking(consumes[transition_id]),
+                produces=normalize_marking(produces[transition_id]),
+                mandatory=True,
+                violation_class="missing",
+            )
+        )
+    try:
+        return NormativeModel(
+            id=model_id,
+            version=version,
+            places=tuple(places),
+            transitions=tuple(transitions),
+            initial_marking=normalize_marking(initial),
+            final_marking=normalize_marking(final),
+            source=str(path),
+        )
+    except NormativeModelError as exc:
+        raise BpmnImportError(f"PNML produced an invalid model: {exc}") from exc
     Path(path).write_text(ET.tostring(root, encoding="unicode") + "\n", encoding="utf-8")
