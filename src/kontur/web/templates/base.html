@@ -18,6 +18,10 @@
     <a href="/impacts">Воздействия</a>
     <a href="/agents">Агенты</a>
     <a href="/settings">Настройки</a>
+    {% if current_user %}
+      {% if current_user.role == 'admin' %}<a href="/admin/users">Пользователи</a>{% endif %}
+      <a href="/logout">Выйти ({{ current_user.login }})</a>
+    {% endif %}
   </nav>
   <div class="mini-stats">
     <span title="Документы">{{ stats.documents }}</span>

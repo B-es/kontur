@@ -10,6 +10,7 @@ from ..domain.ids import stable_id
 from ..domain.ocel import Attribute, EventObjectLink, OcelEvent, OcelLog, OcelObject
 from ..domain.ontology import Ontology, load_ontology
 from ..domain.pseudonymize import email_digest, pseudonym_for_email, redact_text
+from ..domain.security import AliasVault
 from ..domain.work import WorkSpec
 from ..ports.git_source import RawCommit
 
@@ -46,6 +47,7 @@ def build_ocel(
     work: WorkSpec,
     ontology: Ontology | None = None,
     salt: str = "",
+    alias_vault: AliasVault | None = None,
 ) -> OcelLog:
     """Build a complete OCEL log for one work from normalized Git commits."""
     ontology = ontology or load_ontology()
@@ -60,6 +62,8 @@ def build_ocel(
         student_id = stable_id("student", digest)
         if student_id not in seen_students:
             seen_students[student_id] = commit.author_email
+            if alias_vault is not None:
+                alias_vault.put(commit.author_email)
             log.add_object(
                 OcelObject(
                     id=student_id,

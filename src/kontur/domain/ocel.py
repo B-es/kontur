@@ -131,12 +131,40 @@ class OcelEvent:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class ObjectObjectLink:
+    source_id: str
+    target_id: str
+    qualifier: str
+
+    def __post_init__(self) -> None:
+        _require_non_empty(self.source_id, "source_id")
+        _require_non_empty(self.target_id, "target_id")
+        _require_non_empty(self.qualifier, "qualifier")
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "sourceId": self.source_id,
+            "targetId": self.target_id,
+            "qualifier": self.qualifier,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "ObjectObjectLink":
+        return cls(
+            source_id=str(data["sourceId"]),
+            target_id=str(data["targetId"]),
+            qualifier=str(data["qualifier"]),
+        )
+
+
 @dataclass
 class OcelLog:
     object_types: dict[str, tuple[AttributeSpec, ...]]
     event_types: dict[str, tuple[AttributeSpec, ...]]
     objects: dict[str, OcelObject] = field(default_factory=dict)
     events: dict[str, OcelEvent] = field(default_factory=dict)
+    object_links: tuple[ObjectObjectLink, ...] = ()
 
     def add_object(self, obj: OcelObject) -> None:
         if obj.id in self.objects:
@@ -147,6 +175,16 @@ class OcelLog:
         if event.id in self.events:
             raise ValueError(f"duplicate event id: {event.id}")
         self.events[event.id] = event
+
+    def add_object_link(self, link: ObjectObjectLink) -> None:
+        if link.source_id not in self.objects or link.target_id not in self.objects:
+            raise ValueError("object-object link references an unknown object")
+        if link not in self.object_links:
+            self.object_links = tuple(sorted(self.object_links + (link,), key=lambda item: (item.source_id, item.target_id, item.qualifier)))
+
+    def sorted_object_links(self) -> Iterator[ObjectObjectLink]:
+        for link in sorted(self.object_links, key=lambda item: (item.source_id, item.target_id, item.qualifier)):
+            yield link
 
     def sorted_objects(self) -> Iterator[OcelObject]:
         for object_id in sorted(self.objects):
@@ -177,12 +215,16 @@ class OcelLog:
             }
             for name, specs in sorted(self.event_types.items())
         ]
-        return {
+        data: dict[str, Any] = {
             "objectTypes": object_types,
             "eventTypes": event_types,
             "objects": [obj.to_dict() for obj in self.sorted_objects()],
             "events": [event.to_dict() for event in self.sorted_events()],
         }
+        links = [link.to_dict() for link in self.sorted_object_links()]
+        if links:
+            data["objectRelationships"] = links
+        return data
 
     def to_json(self) -> str:
         return (
@@ -222,6 +264,10 @@ class OcelLog:
             log.add_object(OcelObject.from_dict(obj_data))
         for event_data in data.get("events", []):
             log.add_event(OcelEvent.from_dict(event_data))
+        for link_data in data.get("objectRelationships", []):
+            link = ObjectObjectLink.from_dict(link_data)
+            if link.source_id in log.objects and link.target_id in log.objects:
+                log.add_object_link(link)
         return log
 
     @classmethod

@@ -1,0 +1,12 @@
+services:
+  kontur:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      KONTUR_AUTH: "0"
+      KONTUR_SALT: "change-me"
+    volumes:
+      - ./documents:/data/documents
+      - ./.kontur:/data/.kontur
+    restart: unless-stopped

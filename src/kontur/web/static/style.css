@@ -251,3 +251,8 @@ tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
   .topbar { flex-wrap: wrap; }
   .mini-stats { margin-left: 0; }
 }
+
+/* auth/admin */
+.inline { display: inline-flex; gap: 6px; align-items: center; margin: 0; }
+.inline select { width: auto; }
+button.danger, .danger { color: #b91c1c; }

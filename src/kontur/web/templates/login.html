@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Вход · Контур{% endblock %}
+{% block content %}
+<section class="panel narrow">
+  <h1>Вход</h1>
+  {% if error %}<div class="flash danger">{{ error }}</div>{% endif %}
+  <form method="post" action="/login">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label>Логин <input name="login" autocomplete="username" required autofocus></label>
+    <label>Пароль <input type="password" name="password" autocomplete="current-password" required></label>
+    <button type="submit">Войти</button>
+  </form>
+  {% if not current_user %}
+  <p class="muted">Пользователей можно создать командой <code>kontur user-add</code>.</p>
+  {% endif %}
+</section>
+{% endblock %}

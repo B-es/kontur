@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Пользователи · Контур{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Пользователи</h1>
+  <table class="table">
+    <thead><tr><th>Логин</th><th>Имя</th><th>Роль</th><th>Создан</th><th></th></tr></thead>
+    <tbody>
+    {% for user in users %}
+      <tr>
+        <td>{{ user.login }}</td>
+        <td>{{ user.display_name }}</td>
+        <td>
+          <form method="post" action="/admin/users/{{ user.id }}/role" class="inline">
+            <select name="role">
+              {% for role in roles %}<option value="{{ role }}" {% if role == user.role %}selected{% endif %}>{{ role }}</option>{% endfor %}
+            </select>
+            <button type="submit">Сменить</button>
+          </form>
+        </td>
+        <td>{{ user.created_at }}</td>
+        <td>
+          <form method="post" action="/admin/users/{{ user.id }}/delete" class="inline">
+            <button type="submit" class="danger">Удалить</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>Добавить пользователя</h2>
+  <form method="post" action="/admin/users" class="two-col">
+    <label>Логин <input name="login" required></label>
+    <label>Пароль <input type="password" name="password" required></label>
+    <label>Имя <input name="display_name"></label>
+    <label>Роль
+      <select name="role">
+        {% for role in roles %}<option value="{{ role }}">{{ role }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Создать</button>
+  </form>
+</section>
+{% endblock %}

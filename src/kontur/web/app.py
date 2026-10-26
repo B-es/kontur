@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -12,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from ..content.agents.runtime import AgentRuntime
+from ..domain.auth import AuthStore, ROLES, sign_session, verify_session
 from ..content.graph import (
     NODE_KIND_LABELS,
     RELATION_LABELS,
@@ -52,10 +54,14 @@ def create_app(
     *,
     content_dir: str | None = None,
     db_path: str | Path | None = None,
+    auth: bool | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Контур: содержание работы", version="0.1.0")
     project = ContentProject(root, content_dir=content_dir, db_path=db_path)
     app.state.project = project
+    auth_enabled = os.environ.get("KONTUR_AUTH", "0") == "1" if auth is None else auth
+    auth_store = AuthStore(Path(root) / ".kontur" / "users.sqlite") if auth_enabled else None
+    app.state.auth = auth_store
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
     templates.env.filters["type_label"] = lambda value: CHANGE_TYPE_LABELS.get(value, value)
@@ -79,7 +85,93 @@ def create_app(
         context.setdefault("mentor_name", project.config.mentor_name)
         context.setdefault("required_roles", project.required_roles())
         context.setdefault("message", request.query_params.get("message", ""))
+        context.setdefault("current_user", getattr(request.state, "user", None))
         return templates.TemplateResponse(request, name, context)
+
+    def _safe_local(value: str, fallback: str = "/") -> str:
+        parsed = urlparse(value or "")
+        if not parsed.netloc and parsed.path.startswith("/") and not parsed.path.startswith("//"):
+            return value
+        return fallback
+
+    if auth_store is not None:
+        @app.middleware("http")
+        async def auth_middleware(request: Request, call_next):
+            path = request.url.path
+            if path.startswith("/static") or path in ("/login", "/health"):
+                return await call_next(request)
+            token = request.cookies.get("kontur_session", "")
+            payload = verify_session(token) if token else None
+            if payload is None:
+                if path.startswith("/api/"):
+                    from fastapi.responses import JSONResponse
+
+                    return JSONResponse({"detail": "authentication required"}, status_code=401)
+                return RedirectResponse(f"/login?next={quote(path)}", status_code=303)
+            request.state.user = payload
+            return await call_next(request)
+
+        @app.get("/login", response_class=HTMLResponse)
+        def login_page(request: Request, next: str = "/"):
+            return render(request, "login.html", next=next, error="")
+
+        @app.post("/login", response_class=HTMLResponse)
+        def login(
+            request: Request,
+            login: str = Form(...),
+            password: str = Form(...),
+            next: str = Form("/"),
+        ):
+            user = auth_store.verify(login, password)
+            if user is None:
+                return render(request, "login.html", next=next, error="Неверный логин или пароль")
+            response = RedirectResponse(_safe_local(next), status_code=303)
+            response.set_cookie("kontur_session", sign_session(user), httponly=True, samesite="lax")
+            return response
+
+        @app.get("/logout")
+        def logout():
+            response = RedirectResponse("/login", status_code=303)
+            response.delete_cookie("kontur_session")
+            return response
+
+        def _admin(request: Request) -> dict[str, object]:
+            user = getattr(request.state, "user", None) or {}
+            if user.get("role") != "admin":
+                raise HTTPException(status_code=403, detail="admin role required")
+            return user
+
+        @app.get("/admin/users", response_class=HTMLResponse)
+        def admin_users(request: Request):
+            _admin(request)
+            return render(request, "admin_users.html", users=auth_store.list_users(), roles=ROLES)
+
+        @app.post("/admin/users")
+        def admin_create_user(
+            request: Request,
+            login: str = Form(...),
+            password: str = Form(...),
+            role: str = Form("author"),
+            display_name: str = Form(""),
+        ):
+            _admin(request)
+            try:
+                auth_store.add_user(login, password, role=role, display_name=display_name)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            return RedirectResponse("/admin/users?message=Пользователь+создан", status_code=303)
+
+        @app.post("/admin/users/{user_id}/delete")
+        def admin_delete_user(request: Request, user_id: int):
+            _admin(request)
+            auth_store.delete_user(user_id)
+            return RedirectResponse("/admin/users?message=Пользователь+удалён", status_code=303)
+
+        @app.post("/admin/users/{user_id}/role")
+        def admin_set_role(request: Request, user_id: int, role: str = Form(...)):
+            _admin(request)
+            auth_store.set_role(user_id, role)
+            return RedirectResponse("/admin/users?message=Роль+изменена", status_code=303)
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):

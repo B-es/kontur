@@ -10,7 +10,11 @@ from collections import Counter
 from pathlib import Path
 
 from . import __version__
+from .adapters.platform_http import create_platform_source
 from .adapters.sqlite_store import SqliteStore
+from .domain.auth import AuthStore
+from .domain.bpmn import import_bpmn, write_pnml
+from .domain.security import AliasVault
 from .domain.normative import (
     NormativeModel,
     load_builtin_model,
@@ -18,13 +22,26 @@ from .domain.normative import (
 )
 from .domain.ocel import OcelLog
 from .domain.work import WORK_KINDS, WorkSpec
+from .pipeline.agents import run_agent_cycle
+from .pipeline.backup import create_backup, verify_backup
 from .pipeline.conformance import (
     ConformanceResult,
     conform_log,
     conform_work,
+    write_conformance_csv,
 )
+from .pipeline.dataset import verify_dataset, write_dataset
 from .pipeline.extract import extract_repository
+from .pipeline.platform import augment_with_platform
 from .pipeline.quality import build_quality_report, write_quality_report
+from .pipeline.reports import (
+    build_work_card,
+    write_deviations_csv,
+    write_work_cards_json,
+    write_work_cards_markdown,
+    write_work_cards_xlsx,
+)
+from .pipeline.trajectory import trajectory_log, write_trajectory_csv
 from .pipeline.validate import has_errors, validate_log
 from .pipeline.xes import export_xes
 
@@ -48,6 +65,7 @@ def _cmd_extract(args: argparse.Namespace) -> int:
         work=work,
         rev=args.rev,
         salt=args.salt,
+        alias_vault=AliasVault(args.alias_vault) if args.alias_vault else None,
     )
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -239,6 +257,155 @@ def _cmd_content_graph(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_extract_platform(args: argparse.Namespace) -> int:
+    repo = Path(args.repo)
+    work_key = args.work_id or repo.resolve().name
+    work = WorkSpec(key=work_key, title=args.title or work_key, kind=args.kind, deadline=args.deadline)
+    result = extract_repository(repo=repo, work=work, rev=args.rev, salt=args.salt)
+    source = create_platform_source(
+        args.platform,
+        args.repo_slug,
+        token=args.token or os.environ.get("KONTUR_PLATFORM_TOKEN", ""),
+        base_url=args.base_url,
+    )
+    merge = augment_with_platform(result.log, work, source, salt=args.salt, since=args.since)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    result.log.write(out / "ocel.json")
+    SqliteStore(out / "ocel.sqlite").write(result.log)
+    write_quality_report(build_quality_report(result), out / "quality.json")
+    print(f"work:            {work.id} ({work.kind})")
+    print(f"commits:         {result.commits_extracted}/{result.commits_in_git}")
+    print(f"platform:        {args.platform} {args.repo_slug}")
+    print(f"added:           {merge.events_added}")
+    print(f"skipped bots:    {merge.events_skipped_bots}")
+    print(f"pr/review/issue: {merge.pull_requests}/{merge.reviews}/{merge.issues}")
+    print(f"objects/events:  {len(result.log.objects)}/{len(result.log.events)}")
+    print(f"out:             {out}")
+    return 0
+
+
+def _cmd_bpmn_import(args: argparse.Namespace) -> int:
+    model = import_bpmn(args.bpmn, model_id=args.model_id)
+    output = Path(args.out)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(
+        json.dumps(model.to_dict(), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    if args.pnml:
+        write_pnml(model, args.pnml)
+    print(f"model:  {model.id}")
+    print(f"places: {len(model.places)}  transitions: {len(model.transitions)}")
+    print(f"out:    {output}")
+    return 0
+
+
+def _cmd_trajectory(args: argparse.Namespace) -> int:
+    log = OcelLog.read(args.ocel)
+    metrics = trajectory_log(log)
+    for item in metrics:
+        print(
+            f"{item.work_id}: acts={item.act_count} I={item.intensity} "
+            f"H={item.role_entropy} R={item.regularity}"
+        )
+    if args.out:
+        write_trajectory_csv(metrics, args.out)
+        print(f"out: {args.out}")
+    return 0
+
+
+def _cmd_agents(args: argparse.Namespace) -> int:
+    log = OcelLog.read(args.ocel)
+    model = NormativeModel.read(args.model) if args.model else load_builtin_model()
+    report = run_agent_cycle(log, model)
+    for decision in report.decisions:
+        print(
+            f"{decision.work_id}: {decision.intervention} "
+            f"utility={decision.utility:.3f} escalation={decision.escalation}"
+        )
+    if args.out:
+        output = Path(args.out)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(
+            json.dumps(report.to_dict(), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        print(f"out: {output}")
+    if args.db:
+        SqliteStore(args.db).record_interventions(
+            [decision.to_dict() for decision in report.decisions], run_id=report.run_id
+        )
+    return 0
+
+
+def _cmd_report(args: argparse.Namespace) -> int:
+    log = OcelLog.read(args.ocel)
+    model = NormativeModel.read(args.model) if args.model else load_builtin_model()
+    results = conform_log(log, model)
+    metrics = {item.work_id: item for item in trajectory_log(log)}
+    report = run_agent_cycle(log, model)
+    decisions = {decision.work_id: decision for decision in report.decisions}
+    cards = [
+        build_work_card(
+            result.work_id,
+            result,
+            metrics.get(result.work_id),
+            decisions.get(result.work_id),
+        )
+        for result in results
+    ]
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    write_work_cards_json(cards, out / "work_cards.json")
+    write_work_cards_markdown(cards, out / "work_cards.md")
+    write_deviations_csv(results, out / "deviations.csv")
+    write_work_cards_xlsx(cards, out / "work_cards.xlsx")
+    print(f"works: {len(cards)}")
+    print(f"out:   {out}")
+    return 0
+
+
+def _cmd_dataset(args: argparse.Namespace) -> int:
+    if args.verify:
+        print(json.dumps(verify_dataset(args.verify), ensure_ascii=False, indent=2))
+        return 0
+    log = OcelLog.read(args.ocel)
+    manifest = write_dataset(log, args.out, dataset_id=args.id, source=args.source)
+    print(f"dataset: {manifest.id}")
+    print(f"events:  {manifest.event_count}")
+    print(f"objects: {manifest.object_count}")
+    print(f"sha256:  {manifest.ocel_sha256}")
+    print(f"out:     {args.out}")
+    return 0
+
+
+def _cmd_user_add(args: argparse.Namespace) -> int:
+    db = Path(args.db) if args.db else Path(args.root) / ".kontur" / "users.sqlite"
+    store = AuthStore(db)
+    try:
+        user = store.add_user(args.login, args.password, role=args.role, display_name=args.name)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        store.close()
+    print(f"user: {user.login} ({user.role})")
+    print(f"db:   {db}")
+    return 0
+
+
+def _cmd_backup(args: argparse.Namespace) -> int:
+    if args.verify:
+        result = verify_backup(args.verify)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if result["ok"] else 1
+    result = create_backup(args.root, args.out)
+    print(f"backup: {result['backup']}")
+    print(f"files:  {result['files']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="kontur",
@@ -261,6 +428,7 @@ def build_parser() -> argparse.ArgumentParser:
     extract.add_argument("--deadline", default=None, help="optional deadline (ISO date)")
     extract.add_argument("--rev", default="HEAD", help="Git revision or range (default: HEAD)")
     extract.add_argument("--salt", default=_default_salt(), help="pseudonymization salt")
+    extract.add_argument("--alias-vault", default=None, help="optional encrypted alias vault path")
     extract.set_defaults(func=_cmd_extract)
 
     validate = subparsers.add_parser("validate", help="validate an OCEL JSON file")
@@ -341,6 +509,73 @@ def build_parser() -> argparse.ArgumentParser:
     content_graph.add_argument("--path", required=True, help="document path inside the content directory")
     content_graph.add_argument("--out", default=None, help="optional JSON output path")
     content_graph.set_defaults(func=_cmd_content_graph)
+
+    extract_platform = subparsers.add_parser(
+        "extract-platform",
+        help="extract local Git commits and enrich them with platform API events",
+    )
+    extract_platform.add_argument("--repo", required=True, help="path to a local Git repository")
+    extract_platform.add_argument("--platform", choices=("github", "gitlab", "gitea"), required=True)
+    extract_platform.add_argument("--repo-slug", required=True, help="owner/repository or project path")
+    extract_platform.add_argument("--out", required=True, help="output directory")
+    extract_platform.add_argument("--work-id", default=None)
+    extract_platform.add_argument("--title", default=None)
+    extract_platform.add_argument("--kind", choices=WORK_KINDS, default="educational")
+    extract_platform.add_argument("--deadline", default=None)
+    extract_platform.add_argument("--rev", default="HEAD")
+    extract_platform.add_argument("--salt", default=_default_salt())
+    extract_platform.add_argument("--token", default="", help="API token (or KONTUR_PLATFORM_TOKEN)")
+    extract_platform.add_argument("--base-url", default="", help="optional API base URL")
+    extract_platform.add_argument("--since", default=None, help="ISO timestamp for incremental extraction")
+    extract_platform.set_defaults(func=_cmd_extract_platform)
+
+    bpmn_import = subparsers.add_parser("bpmn-import", help="convert a BPMN subset to a normative model")
+    bpmn_import.add_argument("--bpmn", required=True, help="path to BPMN XML")
+    bpmn_import.add_argument("--out", required=True, help="output model JSON")
+    bpmn_import.add_argument("--model-id", default="bpmn-import")
+    bpmn_import.add_argument("--pnml", default=None, help="optional PNML output")
+    bpmn_import.set_defaults(func=_cmd_bpmn_import)
+
+    trajectory = subparsers.add_parser("trajectory", help="compute trajectory metrics for each work")
+    trajectory.add_argument("--ocel", required=True)
+    trajectory.add_argument("--out", default=None, help="optional CSV output")
+    trajectory.set_defaults(func=_cmd_trajectory)
+
+    agents = subparsers.add_parser("agents", help="run the seven-agent process cycle")
+    agents.add_argument("--ocel", required=True)
+    agents.add_argument("--model", default=None)
+    agents.add_argument("--out", default=None, help="optional JSON report")
+    agents.add_argument("--db", default=None, help="optional SQLite log/database for interventions")
+    agents.set_defaults(func=_cmd_agents)
+
+    report = subparsers.add_parser("report", help="build work cards, deviations and XLSX reports")
+    report.add_argument("--ocel", required=True)
+    report.add_argument("--model", default=None)
+    report.add_argument("--out", required=True, help="output directory")
+    report.set_defaults(func=_cmd_report)
+
+    dataset = subparsers.add_parser("dataset", help="write or verify a versioned OCEL dataset")
+    dataset.add_argument("--ocel", default=None)
+    dataset.add_argument("--out", default=None)
+    dataset.add_argument("--id", default=None)
+    dataset.add_argument("--source", default="")
+    dataset.add_argument("--verify", default=None, help="verify an existing dataset directory")
+    dataset.set_defaults(func=_cmd_dataset)
+
+    user_add = subparsers.add_parser("user-add", help="create a local web user")
+    user_add.add_argument("--root", default=".", help="project root")
+    user_add.add_argument("--db", default=None, help="users SQLite path")
+    user_add.add_argument("--login", required=True)
+    user_add.add_argument("--password", required=True)
+    user_add.add_argument("--role", choices=("admin", "mentor", "author"), default="author")
+    user_add.add_argument("--name", default="")
+    user_add.set_defaults(func=_cmd_user_add)
+
+    backup = subparsers.add_parser("backup", help="create or verify a project backup")
+    backup.add_argument("--root", default=".", help="project root")
+    backup.add_argument("--out", default=None, help="backup ZIP path")
+    backup.add_argument("--verify", default=None, help="verify an existing backup ZIP")
+    backup.set_defaults(func=_cmd_backup)
 
     return parser
 

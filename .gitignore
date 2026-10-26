@@ -5,6 +5,7 @@ __pycache__/
 .pytest-cache-files-*/
 pytest-cache-files-*/
 .build/
+.build_cli/
 .tmp-git-test/
 .tmp-content-demo/
 tests/_tmp/

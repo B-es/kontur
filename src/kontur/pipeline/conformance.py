@@ -8,9 +8,11 @@ it is exact) and a small state space suitable for one work at a time.
 
 from __future__ import annotations
 
+import csv
 import heapq
 from dataclasses import dataclass
 from itertools import product
+from pathlib import Path
 from typing import Iterable, Mapping
 
 from ..domain.normative import (
@@ -30,6 +32,12 @@ _EVENT_CLASS = {
     "checkpoint_missed": "deadline",
     "review_request_changes": "iteration",
 }
+
+DEFAULT_MAX_STATES = 200_000
+
+
+class ConformanceLimitError(RuntimeError):
+    """Raised when an alignment exceeds its state limit."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,11 +94,13 @@ def conform_work(
     log: OcelLog,
     work_id: str,
     model: NormativeModel,
+    *,
+    max_states: int = DEFAULT_MAX_STATES,
 ) -> ConformanceResult:
     """Align one work projection against ``model``."""
     trace = project_work(log, work_id)
     c0 = _c0(trace, model)
-    cost, steps = _search(log, trace, model)
+    cost, steps = _search(log, trace, model, max_states=max_states)
     if c0 <= 0.0:
         fitness = 1.0 if cost <= 0.0 else 0.0
     else:
@@ -112,6 +122,8 @@ def conform_log(
     log: OcelLog,
     model: NormativeModel,
     work_ids: Iterable[str] | None = None,
+    *,
+    max_states: int = DEFAULT_MAX_STATES,
 ) -> tuple[ConformanceResult, ...]:
     """Align every work in the log, or the explicitly supplied work ids."""
     if work_ids is None:
@@ -122,7 +134,7 @@ def conform_log(
         ids = [resolve_work_id(log, value) for value in work_ids]
     if not ids:
         raise NormativeModelError("log contains no work objects")
-    return tuple(conform_work(log, work_id, model) for work_id in ids)
+    return tuple(conform_work(log, work_id, model, max_states=max_states) for work_id in ids)
 
 
 def _c0(trace: tuple[OcelEvent, ...], model: NormativeModel) -> float:
@@ -160,6 +172,8 @@ def _search(
     log: OcelLog,
     trace: tuple[OcelEvent, ...],
     model: NormativeModel,
+    *,
+    max_states: int = DEFAULT_MAX_STATES,
 ) -> tuple[float, tuple[AlignmentStep, ...]]:
     State = tuple[int, Marking, Overlay]
     start: State = (0, model.initial_marking, ())
@@ -179,6 +193,10 @@ def _search(
         if cost > best.get(state, float("inf")):
             continue
         closed.add(state)
+        if len(closed) > max_states:
+            raise ConformanceLimitError(
+                f"alignment exceeded {max_states} states; reduce the session or raise the limit"
+            )
         index, marking, overlay = state
 
         if index == goal_index and marking == goal_marking:
@@ -359,3 +377,35 @@ def _model_move_cost(transition: Transition, model: NormativeModel) -> float:
     return model.weights.model_move(
         transition.violation_class, mandatory=transition.mandatory
     )
+
+
+def conform_batch(
+    log: OcelLog,
+    model: NormativeModel,
+    work_ids: Iterable[str] | None = None,
+    *,
+    max_states: int = DEFAULT_MAX_STATES,
+) -> tuple[ConformanceResult, ...]:
+    """Batch alignment with the same limit applied to every work."""
+    return conform_log(log, model, work_ids, max_states=max_states)
+
+
+def write_conformance_csv(results: Iterable[ConformanceResult], path: str | Path) -> None:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle, delimiter=";")
+        writer.writerow(["work_id", "model_id", "fitness", "cost", "c0", "trace_length", "deviations"])
+        for result in results:
+            writer.writerow(
+                [
+                    result.work_id,
+                    result.model_id,
+                    f"{result.fitness:.6f}",
+                    f"{result.cost:.6f}",
+                    f"{result.c0:.6f}",
+                    result.trace_length,
+                    len(result.deviations),
+                ]
+            )
+

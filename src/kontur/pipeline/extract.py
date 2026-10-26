@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..adapters.git_cli import GitCliSource
 from ..domain.ocel import OcelLog
+from ..domain.security import AliasVault
 from ..domain.work import WorkSpec
 from ..ports.git_source import GitSource
 from .normalize import build_ocel
@@ -36,11 +37,12 @@ def extract_repository(
     rev: str = "HEAD",
     salt: str = "",
     source: GitSource | None = None,
+    alias_vault: AliasVault | None = None,
 ) -> ExtractionResult:
     started = time.monotonic()
     git_source = source or GitCliSource(repo)
     commits = git_source.commits(rev)
-    log = build_ocel(commits, work, salt=salt)
+    log = build_ocel(commits, work, salt=salt, alias_vault=alias_vault)
     duration = time.monotonic() - started
     commits_in_git = git_source.commit_count(rev)
 
