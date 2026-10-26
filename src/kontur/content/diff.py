@@ -289,48 +289,68 @@ def diff_document(
             )
         )
 
-    for block in added:
-        drafts.append(
-            (
-                block.ordinal,
-                ChangeDraft(
-                    doc_path=doc_path,
-                    block_key=block.key,
-                    heading_path=block.heading_label,
-                    change_type="structural",
-                    severity="medium",
-                    summary=f"Добавлен блок ({block.kind})",
-                    old_text="",
-                    new_text=block.text,
-                    confidence=0.99,
-                    old_source="",
-                    new_source=block.raw,
-                ),
-            )
-        )
+    for group in _group_structural_blocks(added):
+        drafts.append(_structural_draft(group, doc_path, added=True))
 
-    for block in removed:
-        drafts.append(
-            (
-                block.ordinal,
-                ChangeDraft(
-                    doc_path=doc_path,
-                    block_key=block.key,
-                    heading_path=block.heading_label,
-                    change_type="structural",
-                    severity="medium",
-                    summary=f"Удалён блок ({block.kind})",
-                    old_text=block.text,
-                    new_text="",
-                    confidence=0.99,
-                    old_source=block.raw,
-                    new_source="",
-                ),
-            )
-        )
+    for group in _group_structural_blocks(removed):
+        drafts.append(_structural_draft(group, doc_path, added=False))
 
     drafts.sort(key=lambda item: item[0])
     return tuple(draft for _, draft in drafts)
+
+
+def _group_structural_blocks(blocks: list[Block]) -> list[list[Block]]:
+    """Join a new heading with the contiguous body added below it.
+
+    A new chapter is usually a heading followed by paragraphs, lists and code.
+    Treating those blocks as one candidate makes the review queue match what a
+    human calls "a new chapter" instead of "heading + five paragraphs".
+    """
+
+    groups: list[list[Block]] = []
+    current: list[Block] = []
+    for block in sorted(blocks, key=lambda item: item.ordinal):
+        if block.kind == "heading":
+            if current:
+                groups.append(current)
+            current = [block]
+        elif current and current[0].kind == "heading" and current[-1].ordinal + 1 == block.ordinal:
+            current.append(block)
+        else:
+            if current:
+                groups.append(current)
+                current = []
+            groups.append([block])
+    if current:
+        groups.append(current)
+    return groups
+
+
+def _structural_draft(blocks: list[Block], doc_path: str, *, added: bool) -> tuple[int, ChangeDraft]:
+    first = blocks[0]
+    grouped = len(blocks) > 1 and first.kind == "heading"
+    text = "\n\n".join(block.text for block in blocks)
+    source = "\n\n".join(block.raw for block in blocks)
+    if grouped:
+        action = "Добавлен" if added else "Удалён"
+        summary = f"{action} раздел: {first.text.strip()[:90]}"
+    else:
+        action = "Добавлен" if added else "Удалён"
+        summary = f"{action} блок ({first.kind})"
+    draft = ChangeDraft(
+        doc_path=doc_path,
+        block_key=first.key,
+        heading_path=first.heading_label,
+        change_type="structural",
+        severity="medium",
+        summary=summary,
+        old_text="" if added else text,
+        new_text=text if added else "",
+        confidence=0.99,
+        old_source="" if added else source,
+        new_source=source if added else "",
+    )
+    return first.ordinal, draft
 
 
 def _pair_cost(old: Block, new: Block) -> float | None:

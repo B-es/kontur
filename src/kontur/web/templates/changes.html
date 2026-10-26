@@ -64,12 +64,23 @@
 {% endif %}
 
 <section class="panel">
+<form method="post" action="/changes/bulk" id="bulk-form">
+<input type="hidden" name="next" value="{{ next_url }}">
+<div class="bulk-bar">
+  <label class="bulk-select"><input type="checkbox" id="select-all"> Выбрать все</label>
+  <span class="muted">Отметьте кандидаты и примените решение сразу к нескольким.</span>
+  <div class="bulk-actions">
+    <button type="submit" name="decision" value="approve">Подтвердить выбранные</button>
+    <button type="submit" name="decision" value="reject" class="danger">Отклонить выбранные</button>
+  </div>
+</div>
 {% if changes %}
 <table>
-  <thead><tr><th>#</th><th>Документ</th><th>Блок</th><th>Тип</th><th>Важность</th><th>Уверенность</th><th>Статус</th><th>Кратко</th></tr></thead>
+  <thead><tr><th></th><th>#</th><th>Документ</th><th>Блок</th><th>Тип</th><th>Важность</th><th>Уверенность</th><th>Статус</th><th>Кратко</th></tr></thead>
   <tbody>
   {% for change in changes %}
     <tr class="{{ 'selected' if selected and selected.id == change.id else '' }}">
+      <td><input type="checkbox" name="change_ids" value="{{ change.id }}" {{ 'disabled' if change.status != 'pending' else '' }}></td>
       <td><a href="/changes?status={{ status or 'pending' }}&change={{ change.id }}">{{ change.id }}</a></td>
       <td>{{ change.doc_path }}</td>
       <td>{{ change.heading_path }}</td>
@@ -85,5 +96,17 @@
 {% else %}
   <p class="muted">Нет изменений с такими условиями.</p>
 {% endif %}
+</form>
 </section>
+<script>
+(function () {
+  var all = document.getElementById("select-all");
+  if (!all) return;
+  all.addEventListener("change", function () {
+    document.querySelectorAll('input[name="change_ids"]:not(:disabled)').forEach(function (box) {
+      box.checked = all.checked;
+    });
+  });
+})();
+</script>
 {% endblock %}

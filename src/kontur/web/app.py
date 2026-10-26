@@ -548,6 +548,45 @@ def create_app(
     ):
         return _review(change_id, role or _default_review_role(), "reject", next)
 
+    @app.post("/changes/bulk")
+    def bulk_change(
+        change_ids: list[int] = Form([]),
+        decision: str = Form(...),
+        role: str = Form(""),
+        next: str = Form(""),
+    ):
+        target = _safe_next(next, "/changes?status=pending")
+        ids = list(dict.fromkeys(change_ids))
+        if not ids:
+            return _redirect_with_message(target, "Не выбрано ни одного изменения")
+        if decision not in {"approve", "reject"}:
+            raise HTTPException(status_code=400, detail="Неизвестное решение")
+        reviewer = role or _default_review_role()
+        confirmed = rejected = pending = failed = 0
+        for change_id in ids:
+            try:
+                item = project.review_change(change_id, reviewer, decision)
+            except (KeyError, ValueError):
+                failed += 1
+                continue
+            if item.status == "confirmed":
+                confirmed += 1
+            elif item.status == "rejected":
+                rejected += 1
+            else:
+                pending += 1
+        parts = []
+        if confirmed:
+            parts.append(f"подтверждено: {confirmed}")
+        if rejected:
+            parts.append(f"отклонено: {rejected}")
+        if pending:
+            parts.append(f"ожидает второго подтверждения: {pending}")
+        if failed:
+            parts.append(f"не удалось: {failed}")
+        message = "Обработано " + (", ".join(parts) if parts else "0 изменений")
+        return _redirect_with_message(target, message)
+
     @app.post("/changes/{change_id}/review")
     def review_change(
         change_id: int,

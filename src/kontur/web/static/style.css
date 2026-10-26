@@ -205,6 +205,15 @@ pre.new { background: #edf5ef; }
 tr.selected { background: #f1f7f3; }
 tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .selected-change { margin-bottom: 1rem; }
+.bulk-bar {
+  display: flex; flex-wrap: wrap; gap: .7rem; align-items: center;
+  padding: .65rem .75rem; margin-bottom: .75rem;
+  border: 1px solid var(--line); border-radius: 10px; background: #fbf8f0;
+}
+.bulk-select { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; }
+.bulk-actions { display: inline-flex; gap: .45rem; margin-left: auto; flex-wrap: wrap; }
+.bulk-actions button { margin: 0; }
+.bulk-bar input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
 
 .graph-panel { overflow: hidden; }
 .graph-hud { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }

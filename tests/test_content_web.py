@@ -95,6 +95,45 @@ def test_reject_and_agents_and_scan_routes(tmp_path: Path) -> None:
     assert client.get("/documents/unknown.md").status_code == 404
 
 
+def test_bulk_confirm_and_select_all(tmp_path: Path) -> None:
+    client, project = _client(tmp_path)
+    _create(client, "intro.md", "# Введение\n\nКратко.\n")
+    _create(client, "chapter.md", "# Глава\n\nПервая формулировка.\n")
+    assert client.post(
+        "/documents/intro.md/edit",
+        data={"content": "# Введение\n\nКратко и точно.\n"},
+        follow_redirects=False,
+    ).status_code == 303
+    assert client.post(
+        "/documents/chapter.md/edit",
+        data={"content": "# Глава\n\nДругая формулировка.\n"},
+        follow_redirects=False,
+    ).status_code == 303
+
+    pending = project.list_changes(status="pending")
+    assert len(pending) == 2
+    page = client.get("/changes?status=pending")
+    assert 'name="change_ids"' in page.text
+    assert 'id="select-all"' in page.text
+    assert "Выбрать все" in page.text
+
+    response = client.post(
+        "/changes/bulk",
+        data={
+            "change_ids": [str(item.id) for item in pending],
+            "decision": "approve",
+            "next": "/changes?status=pending",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert project.list_changes(status="pending") == []
+    assert all(
+        project.store.get_change(item.id).status == "confirmed"  # type: ignore[union-attr]
+        for item in pending
+    )
+
+
 def test_document_shows_citation_dots_and_recommendations(tmp_path: Path) -> None:
     client, _ = _client(tmp_path)
     _create(

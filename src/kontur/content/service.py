@@ -350,29 +350,45 @@ class ContentProject:
         lines = document.content.splitlines()
         raw_old = change.old_source or change.old_text
         replacement = raw_old.splitlines() if raw_old else []
-        if block is not None:
-            expected_new = change.new_source or change.new_text
-            actual_new = block.raw if change.new_source else block.text
-            if expected_new and actual_new != expected_new:
-                # The block changed again after this candidate was created;
-                # rolling it back would clobber a newer edit.
-                return False
-            if block.kind == "heading" and not change.old_source and change.old_text:
-                # Legacy candidate: old_text is normalised and has no '#'.
-                replacement = [("#" * (block.level or 1)) + " " + change.old_text]
+        replaced = False
+        if block is not None and change.new_source:
+            # A heading plus its new body is stored as one candidate.  Replace
+            # the exact source fragment from the heading line onward.
+            expected_lines = change.new_source.splitlines()
             start = max(0, block.start_line - 1)
-            end = max(start, block.end_line)
-            lines[start:end] = replacement
-        elif raw_old:
-            # The block was deleted. Reinsert it after the matching heading, or
-            # at the end when the heading itself is gone.
-            insert_at = len(lines)
-            for item in parsed.blocks:
-                if item.kind == "heading" and " / ".join(item.heading_path) == change.heading_path:
-                    insert_at = item.end_line
-            lines[insert_at:insert_at] = replacement
-        else:
-            return False
+            if lines[start : start + len(expected_lines)] == expected_lines:
+                if not replacement and start > 0 and not lines[start - 1].strip():
+                    # Remove the blank separator that belonged to the added
+                    # section, otherwise rejecting an appended chapter leaves
+                    # an extra empty line at the end of the document.
+                    del lines[start - 1]
+                    start -= 1
+                lines[start : start + len(expected_lines)] = replacement
+                replaced = True
+        if not replaced:
+            if block is not None:
+                expected_new = change.new_source or change.new_text
+                actual_new = block.raw if change.new_source else block.text
+                if expected_new and actual_new != expected_new:
+                    # The block changed again after this candidate was created;
+                    # rolling it back would clobber a newer edit.
+                    return False
+                if block.kind == "heading" and not change.old_source and change.old_text:
+                    # Legacy candidate: old_text is normalised and has no '#'.
+                    replacement = [("#" * (block.level or 1)) + " " + change.old_text]
+                start = max(0, block.start_line - 1)
+                end = max(start, block.end_line)
+                lines[start:end] = replacement
+            elif raw_old:
+                # The block was deleted. Reinsert it after the matching heading, or
+                # at the end when the heading itself is gone.
+                insert_at = len(lines)
+                for item in parsed.blocks:
+                    if item.kind == "heading" and " / ".join(item.heading_path) == change.heading_path:
+                        insert_at = item.end_line
+                lines[insert_at:insert_at] = replacement
+            else:
+                return False
 
         new_content = "\n".join(lines)
         if document.content.endswith("\n"):

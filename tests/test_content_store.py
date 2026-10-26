@@ -61,6 +61,28 @@ def test_heading_rename_is_one_change_and_reverts(tmp_path: Path) -> None:
     assert (tmp_path / "documents" / "chapter.md").read_text(encoding="utf-8") == "# Старое имя\n\nАбзац под заголовком.\n"
 
 
+def test_added_chapter_and_body_is_one_change_and_reverts(tmp_path: Path) -> None:
+    original = "# Глава\n\nВступление.\n"
+    _write(tmp_path, "chapter.md", original)
+    project = ContentProject(tmp_path)
+    project.scan()
+
+    changed = original + "\n# Новая глава\n\nПервый абзац.\n\nВторой абзац.\n"
+    saved = project.save_document("chapter.md", changed)
+    assert len(saved.changes) == 1
+    change = saved.changes[0]
+    assert change.change_type == "structural"
+    assert change.summary.startswith("Добавлен раздел")
+    assert "Первый абзац." in change.new_source
+    assert "Второй абзац." in change.new_source
+    assert change.new_source.count("# Новая глава") == 1
+
+    rejected, reverted = project.reject_change(change.id)
+    assert rejected.status == "rejected"
+    assert reverted is True
+    assert (tmp_path / "documents" / "chapter.md").read_text(encoding="utf-8") == original
+
+
 def test_multiline_reject_restores_original_line_breaks(tmp_path: Path) -> None:
     original = "# Глава\n\nПервая строка.\nВторая строка.\n"
     changed = "# Глава\n\nПервая строка.\nВторая строка изменена.\n"
