@@ -28,6 +28,7 @@ from .model import Block, ParsedDocument
 LINK_RE = re.compile(
     r"\[([^\]\n]{1,160})\]\(([^)\s]{1,400})(?:\s+[\"'][^\"']*[\"'])?\)"
 )
+URL_RE = re.compile(r"https?://[^\s<>()\[\]{}]+")
 BOLD_RE = re.compile(r"\*\*(.{1,160}?)\*\*|__(.{1,160}?)__")
 CODE_RE = re.compile(r"`([^`\n]{1,160})`")
 QUOTE_RE = re.compile(r"«([^»\n]{2,80})»|\"([^\"\n]{2,80})\"")
@@ -183,6 +184,10 @@ def _extract_items(text: str) -> list[tuple[str, str, str | None]]:
     # The link label is already represented above; do not count it again as a
     # bold/code term inside the same link.
     without_links = LINK_RE.sub(" ", text)
+    for match in URL_RE.finditer(without_links):
+        url = match.group(0).rstrip(".,;:!?)]}»\"'")
+        if url:
+            add(url, "ссылка", url)
     for match in QUOTE_RE.finditer(without_links):
         add(match.group(1) or match.group(2) or "", "термин")
     for match in BOLD_RE.finditer(without_links):

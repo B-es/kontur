@@ -88,6 +88,18 @@ def test_graph_json_and_layout_are_deterministic() -> None:
     assert all(node.width > 0 and node.height > 0 for node in first.nodes)
 
 
+def test_graph_extracts_bare_urls_as_references() -> None:
+    parsed = parse_markdown(
+        "# Источники\n\nСпецификация: https://www.ocel-standard.org/ и https://pm4py.fit.fraunhofer.de/.\n",
+        "Источники.md",
+    )
+    graph = build_document_graph(parsed, "Источники.md")
+    references = {node.label for node in graph.references}
+    assert "https://www.ocel-standard.org/" in references
+    assert "https://pm4py.fit.fraunhofer.de/" in references
+    assert any(edge.relation == "links_to" for edge in graph.edges)
+
+
 def test_service_builds_graph_for_indexed_document(tmp_path: Path) -> None:
     (tmp_path / "documents").mkdir()
     (tmp_path / "documents" / "Введение.md").write_text(DOCUMENT, encoding="utf-8")
