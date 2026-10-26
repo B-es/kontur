@@ -76,6 +76,23 @@ def test_multiline_reject_restores_original_line_breaks(tmp_path: Path) -> None:
     assert (tmp_path / "documents" / "chapter.md").read_text(encoding="utf-8") == original
 
 
+def test_second_save_supersedes_stale_pending(tmp_path: Path) -> None:
+    _write(tmp_path, "chapter.md", "# Глава\n\nВерсия 1.\n")
+    project = ContentProject(tmp_path)
+    project.scan()
+
+    first = project.save_document("chapter.md", "# Глава\n\nВерсия 2.\n")
+    assert len(first.changes) == 1
+    first_id = first.changes[0].id
+
+    second = project.save_document("chapter.md", "# Глава\n\nВерсия 3.\n")
+    assert len(second.changes) == 1
+    old = project.store.get_change(first_id)
+    assert old is not None
+    assert old.status == "superseded"
+    assert project.store.count_changes("pending") == 1
+
+
 def test_rejected_change_creates_no_impact(tmp_path: Path) -> None:
     _write(tmp_path, "intro.md", "# Введение\n\nКратко.\n")
     _write(tmp_path, "chapter.md", "# Глава\n\nПервая формулировка.\n")

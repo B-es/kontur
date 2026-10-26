@@ -314,6 +314,25 @@ class ContentStore:
                 row = connection.execute("SELECT COUNT(*) AS n FROM changes").fetchone()
         return int(row["n"])
 
+    def supersede_pending_changes(self, doc_path: str, current_version: int) -> int:
+        """Mark candidates from older document versions as superseded.
+
+        A pending candidate points at a specific (source, target) version.  If
+        the document was saved again, rejecting that old candidate could roll
+        back newer text, so it must not stay in the actionable queue.
+        """
+
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE changes
+                   SET status = 'superseded', decided_at = ?
+                 WHERE doc_path = ? AND status = 'pending' AND target_version < ?
+                """,
+                (utc_now(), doc_path, current_version),
+            )
+        return int(cursor.rowcount)
+
     def decide_change(self, change_id: int, status: str) -> Change:
         if status not in {"confirmed", "rejected"}:
             raise ValueError("status must be confirmed or rejected")

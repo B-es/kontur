@@ -35,7 +35,7 @@ CHANGE_TYPES: tuple[str, ...] = (
     "structural",
 )
 SEVERITIES: tuple[str, ...] = ("low", "medium", "high")
-CHANGE_STATUSES: tuple[str, ...] = ("pending", "confirmed", "rejected")
+CHANGE_STATUSES: tuple[str, ...] = ("pending", "confirmed", "rejected", "superseded")
 IMPACT_STATUSES: tuple[str, ...] = ("open", "resolved", "dismissed")
 
 CHANGE_TYPE_LABELS: dict[str, str] = {
@@ -63,6 +63,7 @@ STATUS_LABELS: dict[str, str] = {
     "pending": "на подтверждении",
     "confirmed": "подтверждено",
     "rejected": "отклонено",
+    "superseded": "устарело",
     "open": "открыто",
     "resolved": "закрыто",
     "dismissed": "отклонено",

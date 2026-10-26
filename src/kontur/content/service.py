@@ -126,6 +126,7 @@ class ContentProject:
                 updated_at=utc_now(),
             )
             self.store.upsert_document(document)
+            self.store.supersede_pending_changes(relative, document.version)
             all_changes.extend(
                 self.store.add_changes(
                     drafts,
@@ -175,6 +176,7 @@ class ContentProject:
             updated_at=utc_now(),
         )
         self.store.upsert_document(document)
+        self.store.supersede_pending_changes(relative, document.version)
         changes = (
             self.store.add_changes(
                 drafts,
