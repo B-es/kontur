@@ -6,17 +6,31 @@
     </div>
     {% if change.status == "pending" %}
     <div class="actions">
+      {% for role in required_roles %}
       <form method="post" action="/changes/{{ change.id }}/confirm">
         <input type="hidden" name="next" value="{{ next_url }}">
-        <button class="primary" type="submit">Подтвердить изменение</button>
+        <input type="hidden" name="role" value="{{ role }}">
+        <button class="primary" type="submit">Подтвердить ({{ "наставник" if role == "mentor" else "автор" }})</button>
       </form>
+      {% endfor %}
       <form method="post" action="/changes/{{ change.id }}/reject">
         <input type="hidden" name="next" value="{{ next_url }}">
+        <input type="hidden" name="role" value="{{ required_roles[0] }}">
         <button type="submit">Отклонить</button>
       </form>
     </div>
     {% endif %}
   </div>
+
+  {% if reviews %}
+    <p class="muted">Режим: {{ review_mode|review_mode_label }}. Решения:
+      {% for review in reviews %}
+        <span class="tag">{{ "наставник" if review.reviewer_role == "mentor" else "автор" }}: {{ "подтверждено" if review.decision == "approve" else "отклонено" }}</span>
+      {% endfor %}
+    </p>
+  {% else %}
+    <p class="muted">Режим: {{ review_mode|review_mode_label }}. Решений пока нет.</p>
+  {% endif %}
 
   <div class="diff-grid">
     <div>

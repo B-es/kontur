@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import quote
 
@@ -18,7 +19,11 @@ from ..content.graph import (
 )
 from ..content.model import (
     CHANGE_TYPE_LABELS,
+    CITATION_STATUS_LABELS,
+    RECOMMENDATION_KIND_LABELS,
+    REVIEW_MODE_LABELS,
     SEVERITY_LABELS,
+    SOURCE_KIND_LABELS,
     STATUS_LABELS,
     WORK_KIND_LABELS,
 )
@@ -61,11 +66,18 @@ def create_app(
     templates.env.filters["node_kind_label"] = lambda value: NODE_KIND_LABELS.get(value, value)
     templates.env.filters["relation_label"] = lambda value: RELATION_LABELS.get(value, value)
     templates.env.filters["work_kind_label"] = lambda value: WORK_KIND_LABELS.get(value, value)
+    templates.env.filters["source_kind_label"] = lambda value: SOURCE_KIND_LABELS.get(value, value)
+    templates.env.filters["citation_status_label"] = lambda value: CITATION_STATUS_LABELS.get(value, value)
+    templates.env.filters["recommendation_kind_label"] = lambda value: RECOMMENDATION_KIND_LABELS.get(value, value)
+    templates.env.filters["review_mode_label"] = lambda value: REVIEW_MODE_LABELS.get(value, value)
 
     def render(request: Request, name: str, **context: object) -> HTMLResponse:
         context.setdefault("stats", project.stats())
         context.setdefault("content_dir", project.content_dir)
         context.setdefault("works", project.list_works())
+        context.setdefault("review_mode", project.config.review_mode)
+        context.setdefault("mentor_name", project.config.mentor_name)
+        context.setdefault("required_roles", project.required_roles())
         context.setdefault("message", request.query_params.get("message", ""))
         return templates.TemplateResponse(request, name, context)
 
@@ -229,19 +241,98 @@ def create_app(
             raise HTTPException(status_code=404, detail="Документ не найден")
         return graph.to_dict()
 
+    @app.get("/sources", response_class=HTMLResponse)
+    def sources(request: Request):
+        work_key = request.query_params.get("work") or None
+        return render(
+            request,
+            "sources.html",
+            sources=project.list_sources(work_key),
+            selected_work=work_key or "",
+            documents=project.list_documents(),
+        )
+
+    @app.post("/sources/new")
+    def create_source(
+        work_key: str = Form(...),
+        number: int = Form(...),
+        title: str = Form(...),
+        authors: str = Form(""),
+        year: str = Form(""),
+        url: str = Form(""),
+        doi: str = Form(""),
+        note: str = Form(""),
+        kind: str = Form("web"),
+        doc_path: str = Form(""),
+    ):
+        try:
+            project.add_source(
+                work_key.strip(),
+                int(number),
+                title,
+                authors=authors,
+                year=year,
+                url=url,
+                doi=doi,
+                note=note,
+                kind=kind,
+                doc_path=doc_path.strip(),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return RedirectResponse(
+            "/sources?message=" + quote("Источник добавлен"),
+            status_code=303,
+        )
+
+    @app.post("/sources/{source_id}/delete")
+    def delete_source(source_id: int):
+        project.delete_source(source_id)
+        return RedirectResponse(
+            "/sources?message=" + quote("Источник удалён"),
+            status_code=303,
+        )
+
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings(request: Request):
+        return render(request, "settings.html", config=project.config)
+
+    @app.post("/settings")
+    def save_settings(
+        review_mode: str = Form("author"),
+        mentor_name: str = Form(""),
+    ):
+        if review_mode not in {"author", "mentor", "both"}:
+            raise HTTPException(status_code=400, detail="Неизвестный режим подтверждения")
+        project.save_config(
+            replace(
+                project.config,
+                review_mode=review_mode,
+                mentor_name=mentor_name.strip(),
+            )
+        )
+        return RedirectResponse(
+            "/settings?message=" + quote("Настройки сохранены"),
+            status_code=303,
+        )
+
     @app.get("/documents/{path:path}", response_class=HTMLResponse)
     def document(request: Request, path: str):
         item = project.get_document(path)
         if item is None:
             raise HTTPException(status_code=404, detail="Документ не найден")
         parsed = parse_markdown(item.content, item.path)
+        annotated = project.annotate_document(path)
         return render(
             request,
             "document.html",
             document=item,
-            rendered=project.registry.render(item.path, item.content),
+            rendered=annotated["html"] if annotated else project.registry.render(item.path, item.content),
             outline=parsed.headings,
             changes=project.store.list_changes(doc_path=item.path, limit=50),
+            recommendations=project.document_recommendations(path),
+            citations=annotated["citations"] if annotated else (),
+            missing_citations=annotated["missing"] if annotated else 0,
         )
 
     @app.get("/changes", response_class=HTMLResponse)
@@ -283,6 +374,7 @@ def create_app(
             pending_tabs=pending_tabs,
             selected=selected,
             impacts=impacts,
+            reviews=project.reviews_for(selected.id) if selected else (),
             next_url=next_url,
             status=status or "",
             doc_path=doc_path or "",
@@ -302,32 +394,62 @@ def create_app(
                 for impact in project.list_impacts()
                 if impact.change_id == change_id
             ],
+            reviews=project.reviews_for(change_id),
             next_url="/changes?status=pending",
         )
 
-    @app.post("/changes/{change_id}/confirm")
-    def confirm_change(change_id: int, next: str = Form("")):
+    def _default_review_role() -> str:
+        return "mentor" if project.config.review_mode == "mentor" else "author"
+
+    def _review(change_id: int, role: str, decision: str, next_url: str) -> RedirectResponse:
+        before = project.store.get_change(change_id)
+        if before is None:
+            raise HTTPException(status_code=404, detail="Изменение не найдено")
         try:
-            change, impacts = project.decide_change(change_id, "confirmed")
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail="Изменение не найдено") from exc
-        message = f"Подтверждено; создано воздействий: {len(impacts)}"
-        target = _safe_next(next, "/changes?status=pending")
+            change = project.review_change(change_id, role, decision)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        target = _safe_next(next_url, "/changes?status=pending")
+        if change.status == "rejected":
+            message = "Изменение отклонено; текст возвращён"
+        elif change.status == "confirmed":
+            impacts = [
+                impact
+                for impact in project.list_impacts()
+                if impact.change_id == change_id
+            ]
+            message = f"Подтверждено; создано воздействий: {len(impacts)}"
+        else:
+            pending = set(project.required_roles()) - {
+                review.reviewer_role for review in project.reviews_for(change_id)
+            }
+            message = "Решение записано; ожидается: " + ", ".join(sorted(pending))
         return _redirect_with_message(target, message)
 
+    @app.post("/changes/{change_id}/confirm")
+    def confirm_change(
+        change_id: int,
+        next: str = Form(""),
+        role: str = Form(""),
+    ):
+        return _review(change_id, role or _default_review_role(), "approve", next)
+
     @app.post("/changes/{change_id}/reject")
-    def reject_change(change_id: int, next: str = Form("")):
-        try:
-            _, reverted = project.reject_change(change_id)
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail="Изменение не найдено") from exc
-        message = (
-            "Изменение отклонено; текст возвращён"
-            if reverted
-            else "Изменение отклонено"
-        )
-        target = _safe_next(next, "/changes?status=pending")
-        return _redirect_with_message(target, message)
+    def reject_change(
+        change_id: int,
+        next: str = Form(""),
+        role: str = Form(""),
+    ):
+        return _review(change_id, role or _default_review_role(), "reject", next)
+
+    @app.post("/changes/{change_id}/review")
+    def review_change(
+        change_id: int,
+        role: str = Form(...),
+        decision: str = Form(...),
+        next: str = Form(""),
+    ):
+        return _review(change_id, role, decision, next)
 
     @app.get("/impacts", response_class=HTMLResponse)
     def impacts(request: Request):

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Настройки · Контур{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Настройки проверки</h1>
+    <p class="muted">Кто подтверждает изменения перед созданием воздействий.</p>
+  </div>
+</section>
+
+<section class="panel narrow">
+  <form method="post" action="/settings">
+    <fieldset>
+      <legend>Режим подтверждения</legend>
+      <label class="radio">
+        <input type="radio" name="review_mode" value="author" {% if config.review_mode == 'author' %}checked{% endif %}>
+        Автор — студент подтверждает изменение сам
+      </label>
+      <label class="radio">
+        <input type="radio" name="review_mode" value="mentor" {% if config.review_mode == 'mentor' %}checked{% endif %}>
+        Только наставник — автор не может подтвердить изменение
+      </label>
+      <label class="radio">
+        <input type="radio" name="review_mode" value="both" {% if config.review_mode == 'both' %}checked{% endif %}>
+        Оба — нужны подтверждения автора и наставника
+      </label>
+    </fieldset>
+    <label>Имя наставника <input type="text" name="mentor_name" value="{{ config.mentor_name }}" placeholder="И. О. Фамилия"></label>
+    <button class="primary" type="submit">Сохранить настройки</button>
+  </form>
+  <p class="muted">Текущий режим: <strong>{{ config.review_mode|review_mode_label }}</strong>.</p>
+</section>
+{% endblock %}

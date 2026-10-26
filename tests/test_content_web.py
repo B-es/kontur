@@ -95,6 +95,21 @@ def test_reject_and_agents_and_scan_routes(tmp_path: Path) -> None:
     assert client.get("/documents/unknown.md").status_code == 404
 
 
+def test_document_shows_citation_dots_and_recommendations(tmp_path: Path) -> None:
+    client, _ = _client(tmp_path)
+    _create(
+        client,
+        "Курсовая/Глава.md",
+        "# Глава\n\nGraphRAG повышает точность [1].\n\n"
+        "# Список литературы\n\n[1] GraphRAG: метод. 2024.\n",
+    )
+    page = client.get("/documents/Курсовая/Глава.md")
+    assert page.status_code == 200
+    assert "cite-dot cite-ok" in page.text
+    assert "Источники и рекомендации" in page.text
+    assert "GraphRAG: метод" in page.text
+
+
 def test_changes_page_has_tabs_and_inline_detail(tmp_path: Path) -> None:
     client, project = _client(tmp_path)
     _create(client, "intro.md", "# Введение\n")
@@ -111,7 +126,7 @@ def test_changes_page_has_tabs_and_inline_detail(tmp_path: Path) -> None:
     assert "change-tabs" in page.text
     assert "Неподтверждённые изменения" in page.text
     assert "Что изменилось" in page.text
-    assert "Подтвердить изменение" in page.text
+    assert "Подтвердить" in page.text
 
     selected = client.get(f"/changes?change={change.id}")
     assert selected.status_code == 200
@@ -143,7 +158,7 @@ def test_graph_renders_visible_nodes_and_cache_busted_css(tmp_path: Path) -> Non
     assert 'class="graph-stage"' in page.text
     assert "#8b5cf6" in page.text
     assert "#22c55e" in page.text
-    assert "style.css?v=3" in page.text
+    assert "style.css?v=4" in page.text
 
     payload = client.get("/api/documents/graph.md/graph").json()
     assert payload["stats"]["nodes"] >= 4

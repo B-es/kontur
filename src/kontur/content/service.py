@@ -10,6 +10,7 @@ occurred.  Agents only read confirmed changes and open impacts.
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from collections.abc import Iterable, Sequence
@@ -21,17 +22,30 @@ from .graph import DocumentGraph, build_document_graph
 from .model import (
     Change,
     ChangeDraft,
+    ChangeReview,
+    Citation,
+    CitationDraft,
     DependencyEdge,
     Document,
     Impact,
     ImpactDraft,
     ProjectConfig,
+    Recommendation,
+    ReviewMode,
     ScanResult,
     SaveResult,
+    Source,
+    SourceDraft,
     Work,
 )
 from .parser import parse_markdown
 from .registry import DEFAULT_REGISTRY, DocumentTypeRegistry
+from .sources import (
+    is_bibliography_block,
+    parse_bibliography,
+    parse_citations,
+    recommendations_for_citation,
+)
 from .store import ContentStore, content_hash, utc_now
 
 SUMMARY_NAMES = {
@@ -135,6 +149,7 @@ class ContentProject:
                 )
             )
             updated += 1
+        self.refresh_sources()
         self.refresh_edges()
         return ScanResult(
             indexed=indexed,
@@ -186,6 +201,7 @@ class ContentProject:
             if existing is not None
             else []
         )
+        self.refresh_sources()
         self.refresh_edges()
         return SaveResult(document=document, changes=tuple(changes), created=created)
 
@@ -549,7 +565,256 @@ class ContentProject:
         if document is None:
             return None
         parsed = self.registry.parse(document.path, document.content)
-        return build_document_graph(parsed, document.path, title=document.title)
+        citations = self.store.list_citations(document.path)
+        sources = {source.id: source for source in self.store.list_sources(self.work_key_for(document.path))}
+        return build_document_graph(
+            parsed,
+            document.path,
+            title=document.title,
+            citations=citations,
+            sources=sources,
+        )
+
+    # sources and citations ---------------------------------------------
+
+    def list_sources(self, work_key: str | None = None) -> list[Source]:
+        return self.store.list_sources(work_key)
+
+    def source_for_number(self, work_key: str, number: int) -> Source | None:
+        candidates = [source for source in self.store.list_sources(work_key) if source.number == number]
+        if not candidates:
+            return None
+        return sorted(candidates, key=lambda item: (item.origin != "manual", item.id))[0]
+
+    def add_source(
+        self,
+        work_key: str,
+        number: int,
+        title: str,
+        *,
+        authors: str = "",
+        year: str = "",
+        url: str = "",
+        doi: str = "",
+        note: str = "",
+        kind: str = "web",
+        doc_path: str = "",
+    ) -> Source:
+        if number <= 0:
+            raise ValueError("source number must be positive")
+        if not title.strip():
+            raise ValueError("source title must not be empty")
+        source = self.store.upsert_source(
+            SourceDraft(
+                work_key=work_key,
+                number=int(number),
+                title=title.strip(),
+                authors=authors.strip(),
+                year=year.strip(),
+                url=url.strip(),
+                doi=doi.strip(),
+                note=note.strip(),
+                kind=kind,
+                doc_path=doc_path,
+                origin="manual",
+            )
+        )
+        self.refresh_sources(work_key)
+        return source
+
+    def delete_source(self, source_id: int) -> None:
+        source = self.store.get_source(source_id)
+        self.store.delete_source(source_id)
+        if source is not None:
+            self.refresh_sources(source.work_key)
+
+    def refresh_sources(self, work_key: str | None = None) -> None:
+        """Re-parse bibliographies, citations and recommendations."""
+
+        documents = self.store.list_documents()
+        if work_key is not None:
+            documents = [doc for doc in documents if self.work_key_for(doc.path) == work_key]
+        work_keys = sorted({self.work_key_for(doc.path) for doc in documents})
+        for key in work_keys:
+            work_documents = [doc for doc in documents if self.work_key_for(doc.path) == key]
+            for document in work_documents:
+                parsed = self.registry.parse(document.path, document.content)
+                drafts = parse_bibliography(parsed, work_key=key, doc_path=document.path)
+                for draft in drafts:
+                    self.store.upsert_source(draft)
+                self.store.delete_bibliography_sources(
+                    document.path,
+                    [draft.number for draft in drafts],
+                )
+            sources = self.store.list_sources(key)
+            by_number: dict[int, Source] = {}
+            for source in sorted(sources, key=lambda item: (item.origin != "manual", item.id)):
+                by_number.setdefault(source.number, source)
+            for document in work_documents:
+                parsed = self.registry.parse(document.path, document.content)
+                citation_drafts: list[CitationDraft] = []
+                for draft in parse_citations(parsed, document.path):
+                    source = by_number.get(draft.number)
+                    citation_drafts.append(
+                        replace(
+                            draft,
+                            source_id=source.id if source is not None else None,
+                            status="resolved" if source is not None else "missing",
+                        )
+                    )
+                self.store.replace_citations(document.path, citation_drafts)
+            for document in work_documents:
+                self._refresh_recommendations(document.path)
+
+    def _refresh_recommendations(self, doc_path: str) -> None:
+        citations = self.store.list_citations(doc_path)
+        drafts = []
+        for citation in citations:
+            source = self.store.get_source(citation.source_id) if citation.source_id else None
+            drafts.extend(recommendations_for_citation(citation, source))
+        self.store.upsert_recommendations(drafts)
+        self.store.retire_recommendations(
+            doc_path,
+            [draft.fingerprint for draft in drafts],
+        )
+
+    def document_recommendations(self, path: str) -> list[Recommendation]:
+        return self.store.list_recommendations(path, status="open")
+
+    def annotate_document(self, path: str) -> dict[str, object] | None:
+        """Render Markdown and attach citation dots with recommendation tooltips."""
+
+        document = self.store.get_document(path)
+        if document is None:
+            return None
+        citations = self.store.list_citations(document.path)
+        recommendations = self.store.list_recommendations(document.path, status="open")
+        by_citation: dict[int, list[Recommendation]] = {}
+        for recommendation in recommendations:
+            if recommendation.citation_id is not None:
+                by_citation.setdefault(recommendation.citation_id, []).append(recommendation)
+        citations_by_block: dict[str, list[Citation]] = {}
+        for citation in citations:
+            citations_by_block.setdefault(citation.block_key, []).append(citation)
+
+        parsed = self.registry.parse(document.path, document.content)
+        lines = document.content.splitlines(keepends=True)
+        placeholders: dict[str, str] = {}
+        counter = 0
+        for block in parsed.blocks:
+            related = citations_by_block.get(block.key)
+            if not related or block.kind == "code" or is_bibliography_block(block):
+                continue
+            start = max(block.start_line - 1, 0)
+            end = min(block.end_line, len(lines))
+            if start >= end:
+                continue
+            raw = block.raw or block.text
+            for citation in related:
+                if not citation.anchor or citation.anchor not in raw:
+                    continue
+                placeholder = f"KONTURCITE{counter}"
+                counter += 1
+                raw = raw.replace(citation.anchor, placeholder)
+                linked = by_citation.get(citation.id, ())
+                tooltip = " ".join(item.message for item in linked)
+                if not tooltip:
+                    tooltip = (
+                        f"Источник [{citation.number}] найден."
+                        if citation.status == "resolved"
+                        else f"Источник [{citation.number}] пока не добавлен."
+                    )
+                classes = "cite-dot cite-ok" if citation.status == "resolved" else "cite-dot cite-missing"
+                placeholders[placeholder] = (
+                    f'<span class="{classes}" title="{html.escape(tooltip)}" '
+                    f'data-citation="{citation.number}">{html.escape(citation.anchor)}</span>'
+                )
+            replacement = raw.split("\n")
+            expected = end - start
+            if len(replacement) < expected:
+                replacement.extend([""] * (expected - len(replacement)))
+            elif len(replacement) > expected:
+                replacement = replacement[:expected]
+            had_trailing_newline = lines[end - 1].endswith("\n")
+            lines[start:end] = [
+                line
+                + (
+                    "\n"
+                    if not line.endswith("\n")
+                    and (index < len(replacement) - 1 or had_trailing_newline)
+                    else ""
+                )
+                for index, line in enumerate(replacement)
+            ]
+
+        rendered = self.registry.render(document.path, "".join(lines))
+        for placeholder, marker in placeholders.items():
+            rendered = rendered.replace(placeholder, marker)
+        return {
+            "document": document,
+            "html": rendered,
+            "citations": citations,
+            "recommendations": recommendations,
+            "missing": sum(1 for citation in citations if citation.status == "missing"),
+        }
+
+    # review modes ------------------------------------------------------
+
+    def required_roles(self) -> tuple[str, ...]:
+        mode = self.config.review_mode
+        if mode == "mentor":
+            return ("mentor",)
+        if mode == "both":
+            return ("author", "mentor")
+        return ("author",)
+
+    def reviews_for(self, change_id: int) -> list[ChangeReview]:
+        return self.store.list_reviews(change_id)
+
+    def review_change(
+        self,
+        change_id: int,
+        reviewer_role: str,
+        decision: str,
+        comment: str = "",
+    ) -> Change:
+        if reviewer_role not in self.required_roles():
+            raise ValueError(f"role {reviewer_role!r} cannot review in mode {self.config.review_mode!r}")
+        if decision not in {"approve", "reject"}:
+            raise ValueError("decision must be 'approve' or 'reject'")
+        self.store.add_review(change_id, reviewer_role, decision, comment)
+        reviews = {review.reviewer_role: review.decision for review in self.store.list_reviews(change_id)}
+        if any(value == "reject" for value in reviews.values()):
+            return self.reject_change(change_id)[0]
+        required = set(self.required_roles())
+        if required.issubset(reviews) and all(reviews[role] == "approve" for role in required):
+            return self.decide_change(change_id, "confirmed")[0]
+        change = self.store.get_change(change_id)
+        if change is None:
+            raise KeyError(f"change {change_id} not found")
+        return change
+
+    def save_config(self, config: ProjectConfig) -> None:
+        self.config = config
+        path = self.root / ".kontur" / "config.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "content_dir": config.content_dir,
+            "summary_documents": list(config.summary_documents),
+            "edges": [
+                {
+                    "source": edge.source,
+                    "target": edge.target,
+                    "relation": edge.relation,
+                    "source_block_key": edge.source_block_key,
+                    "target_block_key": edge.target_block_key,
+                }
+                for edge in config.edges
+            ],
+            "review_mode": config.review_mode,
+            "mentor_name": config.mentor_name,
+        }
+        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     def list_changes(self, *, status: str | None = None, limit: int = 200) -> list[Change]:
         return self.store.list_changes(status=status, limit=limit)
@@ -672,6 +937,9 @@ def load_project_config(root: str | Path) -> ProjectConfig:
         return ProjectConfig()
     data = json.loads(path.read_text(encoding="utf-8"))
     content_dir = str(data.get("content_dir", "documents"))
+    review_mode = str(data.get("review_mode", "author"))
+    if review_mode not in {"author", "mentor", "both"}:
+        review_mode = "author"
     summary_documents = tuple(str(item) for item in data.get("summary_documents", ()))
     edges = tuple(
         DependencyEdge(
@@ -688,6 +956,8 @@ def load_project_config(root: str | Path) -> ProjectConfig:
         content_dir=content_dir,
         summary_documents=summary_documents,
         edges=edges,
+        review_mode=review_mode,
+        mentor_name=str(data.get("mentor_name", "")),
     )
 
 

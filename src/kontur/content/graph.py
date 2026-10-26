@@ -21,9 +21,10 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from .model import Block, ParsedDocument
+from .model import Block, Citation, ParsedDocument, Source
 
 LINK_RE = re.compile(
     r"\[([^\]\n]{1,160})\]\(([^)\s]{1,400})(?:\s+[\"'][^\"']*[\"'])?\)"
@@ -55,6 +56,7 @@ RELATION_LABELS: dict[str, str] = {
     "mentions": "упоминает",
     "links_to": "ссылается на",
     "co_occurs": "рядом в тексте",
+    "cites": "цитирует",
 }
 
 
@@ -77,6 +79,7 @@ class GraphNode:
     label: str
     detail: str = ""
     level: int = 0
+    status: str = ""
 
     @property
     def kind_label(self) -> str:
@@ -90,6 +93,7 @@ class GraphNode:
             "label": self.label,
             "detail": self.detail,
             "level": self.level,
+            "status": self.status,
         }
 
 
@@ -208,12 +212,16 @@ def build_document_graph(
     path: str,
     *,
     title: str | None = None,
+    citations: Sequence[Citation] = (),
+    sources: Mapping[int, Source] | None = None,
 ) -> DocumentGraph:
     """Build a per-document entity/relationship graph from parsed Markdown."""
 
+    sources = sources or {}
     nodes: dict[str, GraphNode] = {}
     edges: list[GraphEdge] = []
     edge_keys: set[tuple[str, str, str]] = set()
+    block_section: dict[str, str] = {}
 
     def add_node(node: GraphNode) -> GraphNode | None:
         if node.id not in nodes and len(nodes) >= MAX_NODES:
@@ -301,11 +309,38 @@ def build_document_graph(
                 add_edge(parent_id, section.id, "contains", f"уровень {level}")
                 section_stack.append(block)
                 current_section_id = section.id
+                block_section[block.key] = section.id
                 add_mentions(section.id, block)
             continue
 
         source_id = current_section_id or document_id
+        block_section[block.key] = source_id
         add_mentions(source_id, block)
+
+    for citation in citations:
+        source = sources.get(citation.source_id) if citation.source_id else None
+        if source is not None:
+            label = f"[{citation.number}] {source.title}"
+            detail = "источник добавлен"
+        else:
+            label = f"[{citation.number}] источник не добавлен"
+            detail = "будущая ссылка"
+        reference = add_node(
+            GraphNode(
+                id=f"reference:cite:{citation.number}",
+                kind="reference",
+                label=label,
+                detail=detail,
+                status=citation.status,
+            )
+        )
+        if reference is not None:
+            add_edge(
+                block_section.get(citation.block_key, document_id),
+                reference.id,
+                "cites",
+                f"[{citation.number}]",
+            )
 
     known = set(nodes)
     clean_edges = tuple(

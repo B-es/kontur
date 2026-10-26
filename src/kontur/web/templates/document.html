@@ -13,6 +13,7 @@
   <div class="actions">
     <a class="button" href="/documents/{{ document.path|urlquote }}/edit">Редактировать</a>
     <a class="button" href="/documents/{{ document.path|urlquote }}/graph">Граф связей</a>
+    <a class="button" href="/sources">Источники</a>
     <a class="button" href="/changes?doc={{ document.path|urlquote }}">Изменения</a>
   </div>
 </section>
@@ -35,6 +36,31 @@
     {{ rendered|safe }}
   </article>
 </div>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Источники и рекомендации</h2>
+    <span class="muted">точек: {{ citations|length }} · без источника: {{ missing_citations }}</span>
+  </div>
+  {% if recommendations %}
+    <p class="muted">Наведите на точку <span class="cite-dot cite-missing">•</span> рядом с номером источника в тексте, чтобы прочитать рекомендацию.</p>
+    <table>
+      <thead><tr><th>Место</th><th>Тип</th><th>Важность</th><th>Рекомендация</th></tr></thead>
+      <tbody>
+      {% for recommendation in recommendations %}
+        <tr>
+          <td>{{ recommendation.anchor }}<br><span class="muted">{{ recommendation.block_key }}</span></td>
+          <td>{{ recommendation.kind_label }}</td>
+          <td><span class="tag sev-{{ recommendation.severity }}">{{ recommendation.severity_label }}</span></td>
+          <td>{{ recommendation.message }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">Рекомендаций по источникам нет.</p>
+  {% endif %}
+</section>
 
 <section class="panel">
   <div class="panel-head"><h2>Изменения документа</h2><a href="/changes?doc={{ document.path|urlquote }}">все →</a></div>

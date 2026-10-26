@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Источники · Контур{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Источники</h1>
+    <p class="muted">Реестр источников работы. Номер источника связывает его с цитатами вида <code>[1]</code> в тексте.</p>
+  </div>
+</section>
+
+<div class="two-col">
+  <section class="panel">
+    <h2>Добавить источник</h2>
+    <form method="post" action="/sources/new">
+      <label>Работа
+        <select name="work_key" required>
+          {% for work in works %}
+            <option value="{{ work.key }}" {% if work.key == selected_work %}selected{% endif %}>{{ work.title }} ({{ work.kind_label }})</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Номер <input type="number" name="number" min="1" required></label>
+      <label>Название <input type="text" name="title" required></label>
+      <label>Авторы <input type="text" name="authors"></label>
+      <label>Год <input type="text" name="year"></label>
+      <label>URL <input type="text" name="url" placeholder="https://..."></label>
+      <label>DOI <input type="text" name="doi"></label>
+      <label>Тип
+        <select name="kind">
+          <option value="web">веб-источник</option>
+          <option value="book">книга</option>
+          <option value="article">статья</option>
+          <option value="standard">стандарт</option>
+          <option value="other">другое</option>
+        </select>
+      </label>
+      <label>Документ (необязательно) <input type="text" name="doc_path" placeholder="Курсовая/Глава 1.md"></label>
+      <label>Заметка <textarea name="note" rows="3"></textarea></label>
+      <button class="primary" type="submit">Добавить источник</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Реестр</h2><span class="muted">всего: {{ sources|length }}</span></div>
+    {% if sources %}
+      <table>
+        <thead><tr><th>№</th><th>Название</th><th>Тип</th><th>Где</th><th></th></tr></thead>
+        <tbody>
+        {% for source in sources %}
+          <tr>
+            <td>{{ source.number }}</td>
+            <td>
+              {{ source.title }}
+              {% if source.url %}<br><a class="muted" href="{{ source.url }}" rel="noreferrer">{{ source.url }}</a>{% endif %}
+              {% if source.authors or source.year %}<br><span class="muted">{{ source.authors }} {{ source.year }}</span>{% endif %}
+            </td>
+            <td><span class="tag">{{ source.kind_label }}</span><br><span class="muted">{{ source.origin }}</span></td>
+            <td>
+              {% if source.doc_path %}<a href="/documents/{{ source.doc_path|urlquote }}">{{ source.doc_path }}</a>{% endif %}
+              <br><span class="muted">{{ source.work_key }}</span>
+            </td>
+            <td>
+              <form method="post" action="/sources/{{ source.id }}/delete">
+                <button type="submit">Удалить</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="muted">Источников пока нет. Добавьте вручную или оформите раздел «Список литературы» в документе и запустите сканирование.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

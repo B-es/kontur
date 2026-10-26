@@ -12,7 +12,8 @@
   "contains": "#22c55e",
   "mentions": "#f59e0b",
   "links_to": "#ef4444",
-  "co_occurs": "#64748b"
+  "co_occurs": "#64748b",
+  "cites": "#38bdf8"
 } %}
 <section class="page-head">
   <div>
@@ -33,11 +34,6 @@
 <section class="panel graph-panel">
   <div class="panel-head">
     <h2>Схема</h2>
-    <span class="muted">узлы — разделы, термины и ссылки; рёбра — связи между ними</span>
-  </div>
-<section class="panel graph-panel">
-  <div class="panel-head">
-    <h2>Схема</h2>
     <div class="graph-hud">
       <button type="button" id="graph-restart">Физика</button>
       <button type="button" id="graph-labels">Подписи</button>
@@ -49,7 +45,9 @@
     <span><i class="legend-dot" style="background:#8b5cf6"></i> документ</span>
     <span><i class="legend-dot" style="background:#22c55e"></i> раздел</span>
     <span><i class="legend-dot" style="background:#f59e0b"></i> сущность</span>
-    <span><i class="legend-dot" style="background:#ef4444"></i> ссылка</span>
+    <span><i class="legend-dot" style="background:#2fb36b"></i> ссылка с источником</span>
+    <span><i class="legend-dot" style="background:#ef4444"></i> ссылка без источника</span>
+    <span><i class="legend-line" style="border-color:#38bdf8"></i> цитирует</span>
     <span><i class="legend-line" style="border-color:#22c55e"></i> содержит</span>
     <span><i class="legend-line" style="border-color:#f59e0b"></i> упоминает</span>
     <span><i class="legend-line" style="border-color:#ef4444"></i> ссылается</span>
@@ -90,7 +88,8 @@
     contains: "#22c55e",
     mentions: "#f59e0b",
     links_to: "#ef4444",
-    co_occurs: "#64748b"
+    co_occurs: "#64748b",
+    cites: "#38bdf8"
   };
   const RADIUS = { document: 13, section: 9, entity: 6, reference: 6 };
 
@@ -127,11 +126,17 @@
 
   const nodeEls = nodes.map((node) => {
     const group = document.createElementNS(NS, "g");
-    group.setAttribute("class", `graph-node node-${node.kind}`);
+    const referenceClass = node.kind === "reference" && node.status
+      ? ` reference-${node.status === "resolved" ? "ok" : "missing"}`
+      : "";
+    group.setAttribute("class", `graph-node node-${node.kind}${referenceClass}`);
     group.style.cursor = "grab";
     const circle = document.createElementNS(NS, "circle");
     circle.setAttribute("r", String(node.radius));
-    circle.setAttribute("fill", COLORS[node.kind] || "#94a3b8");
+    const referenceColor = node.kind === "reference" && node.status
+      ? (node.status === "resolved" ? "#2fb36b" : "#ef4444")
+      : null;
+    circle.setAttribute("fill", referenceColor || COLORS[node.kind] || "#94a3b8");
     circle.setAttribute("stroke", "#f8fafc");
     circle.setAttribute("stroke-width", node.kind === "document" ? "2" : "1.2");
     const label = document.createElementNS(NS, "text");
@@ -140,7 +145,10 @@
     label.setAttribute("dominant-baseline", "middle");
     label.textContent = node.label.length > 28 ? node.label.slice(0, 27) + "…" : node.label;
     const title = document.createElementNS(NS, "title");
-    title.textContent = `${node.label} (${node.kind})`;
+    const statusText = node.status
+      ? (node.status === "resolved" ? " · источник добавлен" : " · источник не добавлен")
+      : "";
+    title.textContent = `${node.label} (${node.kind})${statusText}`;
     group.append(circle, label, title);
     nodeLayer.append(group);
     return { group, circle, label };
@@ -365,10 +373,14 @@
 <section class="panel">
   <h2>Ссылки</h2>
   <table>
-    <thead><tr><th>Цель</th><th>Тип</th></tr></thead>
+    <thead><tr><th>Цель</th><th>Тип</th><th>Источник</th></tr></thead>
     <tbody>
     {% for node in graph.references %}
-      <tr><td class="mono">{{ node.label }}</td><td>{{ node.detail }}</td></tr>
+      <tr>
+        <td class="mono">{{ node.label }}</td>
+        <td>{{ node.detail }}</td>
+        <td>{% if node.status == "resolved" %}<span class="tag ok">добавлен</span>{% elif node.status == "missing" %}<span class="tag danger">не добавлен</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      </tr>
     {% endfor %}
     </tbody>
   </table>

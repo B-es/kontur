@@ -24,6 +24,9 @@ ChangeStatus = Literal["pending", "confirmed", "rejected"]
 ImpactStatus = Literal["open", "resolved", "dismissed"]
 DocumentRole = Literal["summary", "body"]
 WorkKind = Literal["group", "monolith"]
+ReviewMode = Literal["author", "mentor", "both"]
+CitationStatus = Literal["resolved", "missing"]
+RecommendationStatus = Literal["open", "resolved", "dismissed"]
 
 CHANGE_TYPES: tuple[str, ...] = (
     "cosmetic",
@@ -57,6 +60,29 @@ SEVERITY_LABELS: dict[str, str] = {
 WORK_KIND_LABELS: dict[str, str] = {
     "group": "Папка-группа",
     "monolith": "Монолит",
+}
+
+REVIEW_MODE_LABELS: dict[str, str] = {
+    "author": "Подтверждает автор",
+    "mentor": "Подтверждает наставник",
+    "both": "Автор и наставник",
+}
+
+SOURCE_KIND_LABELS: dict[str, str] = {
+    "web": "Интернет-источник",
+    "book": "Книга / статья",
+    "document": "Документ",
+}
+
+CITATION_STATUS_LABELS: dict[str, str] = {
+    "resolved": "источник найден",
+    "missing": "источник не найден",
+}
+
+RECOMMENDATION_KIND_LABELS: dict[str, str] = {
+    "missing_source": "Добавить источник",
+    "check_source": "Проверить источник",
+    "source_added": "Источник добавлен",
 }
 
 STATUS_LABELS: dict[str, str] = {
@@ -284,7 +310,120 @@ class Work:
 
 
 @dataclass(frozen=True, slots=True)
+class Source:
+    id: int
+    work_key: str
+    number: int
+    kind: str
+    title: str
+    authors: str
+    year: str
+    url: str
+    doi: str
+    note: str
+    doc_path: str
+    raw: str
+    origin: str
+    created_at: str
+
+    @property
+    def kind_label(self) -> str:
+        return SOURCE_KIND_LABELS.get(self.kind, self.kind)
+
+
+@dataclass(frozen=True, slots=True)
+class SourceDraft:
+    work_key: str
+    number: int
+    title: str
+    authors: str = ""
+    year: str = ""
+    url: str = ""
+    doi: str = ""
+    note: str = ""
+    kind: str = "web"
+    doc_path: str = ""
+    raw: str = ""
+    origin: str = "bibliography"
+
+
+@dataclass(frozen=True, slots=True)
+class Citation:
+    id: int
+    doc_path: str
+    block_key: str
+    number: int
+    source_id: int | None
+    status: str
+    context: str
+    anchor: str
+    created_at: str
+
+    @property
+    def status_label(self) -> str:
+        return CITATION_STATUS_LABELS.get(self.status, self.status)
+
+
+@dataclass(frozen=True, slots=True)
+class CitationDraft:
+    doc_path: str
+    block_key: str
+    number: int
+    context: str
+    anchor: str
+    source_id: int | None = None
+    status: str = "missing"
+
+
+@dataclass(frozen=True, slots=True)
+class Recommendation:
+    id: int
+    doc_path: str
+    block_key: str
+    kind: str
+    message: str
+    severity: str
+    status: RecommendationStatus
+    anchor: str
+    citation_id: int | None
+    fingerprint: str
+    created_at: str
+    resolved_at: str | None = None
+
+    @property
+    def kind_label(self) -> str:
+        return RECOMMENDATION_KIND_LABELS.get(self.kind, self.kind)
+
+    @property
+    def severity_label(self) -> str:
+        return SEVERITY_LABELS.get(self.severity, self.severity)
+
+
+@dataclass(frozen=True, slots=True)
+class RecommendationDraft:
+    doc_path: str
+    block_key: str
+    kind: str
+    message: str
+    severity: str
+    anchor: str
+    citation_id: int | None
+    fingerprint: str
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeReview:
+    change_id: int
+    reviewer_role: str
+    decision: str
+    comment: str
+    created_at: str
+
+
+@dataclass(frozen=True, slots=True)
 class ProjectConfig:
     content_dir: str = "documents"
     summary_documents: tuple[str, ...] = ()
     edges: tuple[DependencyEdge, ...] = ()
+    review_mode: ReviewMode = "author"
+    mentor_name: str = ""

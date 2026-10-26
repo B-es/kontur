@@ -17,10 +17,17 @@ from .model import (
     AgentMessageDraft,
     Change,
     ChangeDraft,
+    ChangeReview,
+    Citation,
+    CitationDraft,
     DependencyEdge,
     Document,
     Impact,
     ImpactDraft,
+    Recommendation,
+    RecommendationDraft,
+    Source,
+    SourceDraft,
 )
 
 _SCHEMA = """
@@ -103,6 +110,72 @@ CREATE TABLE IF NOT EXISTS edges (
     target_block_key TEXT NOT NULL DEFAULT '',
     relation TEXT NOT NULL,
     PRIMARY KEY (source, source_block_key, target, target_block_key, relation)
+);
+
+CREATE TABLE IF NOT EXISTS sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_key TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'web',
+    title TEXT NOT NULL,
+    authors TEXT NOT NULL DEFAULT '',
+    year TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    doi TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    doc_path TEXT NOT NULL DEFAULT '',
+    raw TEXT NOT NULL DEFAULT '',
+    origin TEXT NOT NULL DEFAULT 'bibliography',
+    created_at TEXT NOT NULL,
+    UNIQUE(work_key, number, origin)
+);
+
+CREATE INDEX IF NOT EXISTS idx_sources_work ON sources(work_key, number);
+
+CREATE TABLE IF NOT EXISTS citations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_path TEXT NOT NULL,
+    block_key TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    source_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'missing',
+    context TEXT NOT NULL DEFAULT '',
+    anchor TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(doc_path, block_key, number),
+    FOREIGN KEY (doc_path) REFERENCES documents(path) ON DELETE CASCADE,
+    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_citations_doc ON citations(doc_path, block_key);
+
+CREATE TABLE IF NOT EXISTS recommendations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_path TEXT NOT NULL,
+    block_key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    message TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    anchor TEXT NOT NULL DEFAULT '',
+    citation_id INTEGER,
+    fingerprint TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT,
+    FOREIGN KEY (doc_path) REFERENCES documents(path) ON DELETE CASCADE,
+    FOREIGN KEY (citation_id) REFERENCES citations(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_recommendations_doc ON recommendations(doc_path, status);
+
+CREATE TABLE IF NOT EXISTS change_reviews (
+    change_id INTEGER NOT NULL,
+    reviewer_role TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    comment TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (change_id, reviewer_role),
+    FOREIGN KEY (change_id) REFERENCES changes(id) ON DELETE CASCADE
 );
 """
 
@@ -506,6 +579,258 @@ class ContentStore:
             for row in rows
         ]
 
+    # sources -----------------------------------------------------------
+
+    def upsert_source(self, draft: SourceDraft) -> Source:
+        now = utc_now()
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO sources("
+                "work_key, number, kind, title, authors, year, url, doi, note, "
+                "doc_path, raw, origin, created_at"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(work_key, number, origin) DO UPDATE SET "
+                "kind=excluded.kind, title=excluded.title, authors=excluded.authors, "
+                "year=excluded.year, url=excluded.url, doi=excluded.doi, "
+                "note=excluded.note, doc_path=excluded.doc_path, raw=excluded.raw",
+                (
+                    draft.work_key,
+                    int(draft.number),
+                    draft.kind,
+                    draft.title,
+                    draft.authors,
+                    draft.year,
+                    draft.url,
+                    draft.doi,
+                    draft.note,
+                    draft.doc_path,
+                    draft.raw,
+                    draft.origin,
+                    now,
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM sources WHERE work_key=? AND number=? AND origin=?",
+                (draft.work_key, int(draft.number), draft.origin),
+            ).fetchone()
+        if row is None:  # pragma: no cover - guarded by the upsert above
+            raise RuntimeError("source was not stored")
+        return _source(row)
+
+    def get_source(self, source_id: int) -> Source | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM sources WHERE id=?", (int(source_id),)
+            ).fetchone()
+        return _source(row) if row else None
+
+    def list_sources(self, work_key: str | None = None) -> list[Source]:
+        with self._connect() as connection:
+            if work_key is None:
+                rows = connection.execute(
+                    "SELECT * FROM sources ORDER BY work_key, number, origin"
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT * FROM sources WHERE work_key=? "
+                    "ORDER BY number, origin",
+                    (work_key,),
+                ).fetchall()
+        return [_source(row) for row in rows]
+
+    def delete_source(self, source_id: int) -> None:
+        with self._connect() as connection:
+            connection.execute("DELETE FROM sources WHERE id=?", (int(source_id),))
+
+    def delete_bibliography_sources(self, doc_path: str, keep_numbers: Iterable[int]) -> None:
+        keep = {int(number) for number in keep_numbers}
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT id, number FROM sources WHERE doc_path=? AND origin='bibliography'",
+                (doc_path,),
+            ).fetchall()
+            stale = [int(row["id"]) for row in rows if int(row["number"]) not in keep]
+            if stale:
+                connection.executemany(
+                    "DELETE FROM sources WHERE id=?",
+                    [(item,) for item in stale],
+                )
+
+    # citations ---------------------------------------------------------
+
+    def replace_citations(self, doc_path: str, drafts: Sequence[CitationDraft]) -> None:
+        now = utc_now()
+        with self._connect() as connection:
+            connection.execute("DELETE FROM citations WHERE doc_path=?", (doc_path,))
+            connection.executemany(
+                "INSERT OR REPLACE INTO citations("
+                "doc_path, block_key, number, source_id, status, context, anchor, created_at"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        doc_path,
+                        draft.block_key,
+                        int(draft.number),
+                        draft.source_id,
+                        draft.status,
+                        draft.context,
+                        draft.anchor,
+                        now,
+                    )
+                    for draft in drafts
+                ],
+            )
+
+    def list_citations(
+        self,
+        doc_path: str | None = None,
+        status: str | None = None,
+    ) -> list[Citation]:
+        clauses: list[str] = []
+        params: list[object] = []
+        if doc_path is not None:
+            clauses.append("doc_path=?")
+            params.append(doc_path)
+        if status is not None:
+            clauses.append("status=?")
+            params.append(status)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as connection:
+            rows = connection.execute(
+                f"SELECT * FROM citations{where} ORDER BY doc_path, block_key, number",
+                tuple(params),
+            ).fetchall()
+        return [_citation(row) for row in rows]
+
+    # recommendations --------------------------------------------------
+
+    def upsert_recommendations(self, drafts: Sequence[RecommendationDraft]) -> None:
+        now = utc_now()
+        with self._connect() as connection:
+            connection.executemany(
+                "INSERT INTO recommendations("
+                "doc_path, block_key, kind, message, severity, status, anchor, "
+                "citation_id, fingerprint, created_at"
+                ") VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?) "
+                "ON CONFLICT(fingerprint) DO UPDATE SET "
+                "message=excluded.message, severity=excluded.severity, "
+                "anchor=excluded.anchor, citation_id=excluded.citation_id",
+                [
+                    (
+                        draft.doc_path,
+                        draft.block_key,
+                        draft.kind,
+                        draft.message,
+                        draft.severity,
+                        draft.anchor,
+                        draft.citation_id,
+                        draft.fingerprint,
+                        now,
+                    )
+                    for draft in drafts
+                ],
+            )
+
+    def list_recommendations(
+        self,
+        doc_path: str | None = None,
+        status: str | None = None,
+    ) -> list[Recommendation]:
+        clauses: list[str] = []
+        params: list[object] = []
+        if doc_path is not None:
+            clauses.append("doc_path=?")
+            params.append(doc_path)
+        if status is not None:
+            clauses.append("status=?")
+            params.append(status)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as connection:
+            rows = connection.execute(
+                f"SELECT * FROM recommendations{where} "
+                "ORDER BY doc_path, block_key, id",
+                tuple(params),
+            ).fetchall()
+        return [_recommendation(row) for row in rows]
+
+    def resolve_recommendation(
+        self,
+        recommendation_id: int,
+        status: str = "resolved",
+    ) -> Recommendation:
+        if status not in {"open", "resolved", "dismissed"}:
+            raise ValueError(f"unknown recommendation status: {status}")
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE recommendations SET status=?, resolved_at=? WHERE id=?",
+                (status, None if status == "open" else utc_now(), int(recommendation_id)),
+            )
+            row = connection.execute(
+                "SELECT * FROM recommendations WHERE id=?",
+                (int(recommendation_id),),
+            ).fetchone()
+        if row is None:
+            raise KeyError(f"recommendation {recommendation_id} not found")
+        return _recommendation(row)
+
+    def retire_recommendations(self, doc_path: str, fingerprints: Iterable[str]) -> None:
+        keep = set(fingerprints)
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT id, fingerprint FROM recommendations "
+                "WHERE doc_path=? AND status='open'",
+                (doc_path,),
+            ).fetchall()
+            stale = [int(row["id"]) for row in rows if row["fingerprint"] not in keep]
+            if stale:
+                connection.executemany(
+                    "UPDATE recommendations SET status='resolved', resolved_at=? "
+                    "WHERE id=?",
+                    [(utc_now(), item) for item in stale],
+                )
+
+    # reviews -----------------------------------------------------------
+
+    def add_review(
+        self,
+        change_id: int,
+        reviewer_role: str,
+        decision: str,
+        comment: str = "",
+    ) -> ChangeReview:
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO change_reviews("
+                "change_id, reviewer_role, decision, comment, created_at"
+                ") VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(change_id, reviewer_role) DO UPDATE SET "
+                "decision=excluded.decision, comment=excluded.comment, "
+                "created_at=excluded.created_at",
+                (
+                    int(change_id),
+                    reviewer_role,
+                    decision,
+                    comment,
+                    utc_now(),
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM change_reviews WHERE change_id=? AND reviewer_role=?",
+                (int(change_id), reviewer_role),
+            ).fetchone()
+        if row is None:  # pragma: no cover
+            raise RuntimeError("review was not stored")
+        return _change_review(row)
+
+    def list_reviews(self, change_id: int) -> list[ChangeReview]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM change_reviews WHERE change_id=? "
+                "ORDER BY created_at",
+                (int(change_id),),
+            ).fetchall()
+        return [_change_review(row) for row in rows]
+
 
 def _document(row: sqlite3.Row) -> Document:
     return Document(
@@ -571,5 +896,65 @@ def _agent_message(row: sqlite3.Row) -> AgentMessage:
         role=row["role"],
         kind=row["kind"],
         message=row["message"],
+        created_at=row["created_at"],
+    )
+
+
+def _source(row: sqlite3.Row) -> Source:
+    return Source(
+        id=int(row["id"]),
+        work_key=row["work_key"],
+        number=int(row["number"]),
+        kind=row["kind"],
+        title=row["title"],
+        authors=row["authors"],
+        year=row["year"],
+        url=row["url"],
+        doi=row["doi"],
+        note=row["note"],
+        doc_path=row["doc_path"],
+        raw=row["raw"],
+        origin=row["origin"],
+        created_at=row["created_at"],
+    )
+
+
+def _citation(row: sqlite3.Row) -> Citation:
+    return Citation(
+        id=int(row["id"]),
+        doc_path=row["doc_path"],
+        block_key=row["block_key"],
+        number=int(row["number"]),
+        source_id=int(row["source_id"]) if row["source_id"] is not None else None,
+        status=row["status"],
+        context=row["context"],
+        anchor=row["anchor"],
+        created_at=row["created_at"],
+    )
+
+
+def _recommendation(row: sqlite3.Row) -> Recommendation:
+    return Recommendation(
+        id=int(row["id"]),
+        doc_path=row["doc_path"],
+        block_key=row["block_key"],
+        kind=row["kind"],
+        message=row["message"],
+        severity=row["severity"],
+        status=row["status"],
+        anchor=row["anchor"],
+        citation_id=int(row["citation_id"]) if row["citation_id"] is not None else None,
+        fingerprint=row["fingerprint"],
+        created_at=row["created_at"],
+        resolved_at=row["resolved_at"],
+    )
+
+
+def _change_review(row: sqlite3.Row) -> ChangeReview:
+    return ChangeReview(
+        change_id=int(row["change_id"]),
+        reviewer_role=row["reviewer_role"],
+        decision=row["decision"],
+        comment=row["comment"],
         created_at=row["created_at"],
     )
