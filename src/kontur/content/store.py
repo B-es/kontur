@@ -454,6 +454,7 @@ def _impact(row: sqlite3.Row) -> Impact:
 def _agent_message(row: sqlite3.Row) -> AgentMessage:
     return AgentMessage(
         id=int(row["id"]),
+        run_id=row["run_id"],
         agent=row["agent"],
         role=row["role"],
         kind=row["kind"],

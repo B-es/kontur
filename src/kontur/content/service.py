@@ -26,6 +26,7 @@ from .model import (
     ScanResult,
     SaveResult,
 )
+from .parser import parse_markdown
 from .registry import DEFAULT_REGISTRY, DocumentTypeRegistry
 from .store import ContentStore, content_hash, utc_now
 
@@ -212,12 +213,86 @@ class ContentProject:
     # confirmation and impact ------------------------------------------
 
     def decide_change(self, change_id: int, status: str) -> tuple[Change, tuple[Impact, ...]]:
+        if status == "rejected":
+            change, _ = self.reject_change(change_id)
+            return change, ()
         change = self.store.decide_change(change_id, status)
         impacts: tuple[Impact, ...] = ()
         if status == "confirmed":
             drafts = self.impacts_for(change)
             impacts = tuple(self.store.add_impacts(change.id, drafts))
         return change, impacts
+
+    def reject_change(self, change_id: int) -> tuple[Change, bool]:
+        """Reject a candidate and restore the affected block when possible.
+
+        The return flag tells the web layer whether the document was actually
+        rolled back, so the user is not told that text was restored when the
+        block could no longer be found.
+        """
+
+        change = self.store.get_change(change_id)
+        if change is None:
+            raise KeyError(change_id)
+        reverted = False
+        if change.status == "pending":
+            reverted = self._revert_change(change)
+        change = self.store.decide_change(change_id, "rejected")
+        return change, reverted
+
+    def _revert_change(self, change: Change) -> bool:
+        document = self.store.get_document(change.doc_path)
+        if document is None:
+            return False
+        parsed = parse_markdown(document.content, change.doc_path)
+        block = next((item for item in parsed.blocks if item.key == change.block_key), None)
+        if block is None:
+            # Backward compatibility with candidates created before block keys
+            # became heading-text independent.
+            block = next((item for item in parsed.blocks if item.text == change.new_text), None)
+
+        lines = document.content.splitlines()
+        replacement = change.old_text.splitlines() if change.old_text else []
+        if block is not None:
+            if change.new_text and block.text != change.new_text:
+                # The block changed again after this candidate was created;
+                # rolling it back would clobber a newer edit.
+                return False
+            if block.kind == "heading" and change.old_text:
+                replacement = [("#" * (block.level or 1)) + " " + change.old_text]
+            start = max(0, block.start_line - 1)
+            end = max(start, block.end_line)
+            lines[start:end] = replacement
+        elif change.old_text:
+            # The block was deleted. Reinsert it after the matching heading, or
+            # at the end when the heading itself is gone.
+            insert_at = len(lines)
+            for item in parsed.blocks:
+                if item.kind == "heading" and " / ".join(item.heading_path) == change.heading_path:
+                    insert_at = item.end_line
+            lines[insert_at:insert_at] = replacement
+        else:
+            return False
+
+        new_content = "\n".join(lines)
+        if document.content.endswith("\n"):
+            new_content += "\n"
+        if new_content == document.content:
+            return False
+        target = self.content_root / document.path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(new_content, encoding="utf-8")
+        updated = Document(
+            path=document.path,
+            title=document.title,
+            role=document.role,
+            content=new_content,
+            version=document.version + 1,
+            content_hash=content_hash(new_content),
+            updated_at=utc_now(),
+        )
+        self.store.upsert_document(updated)
+        return True
 
     def impacts_for(self, change: Change) -> list[ImpactDraft]:
         summaries = self.summary_documents()

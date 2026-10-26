@@ -54,6 +54,14 @@ def test_parser_stable_keys_for_unchanged_prefix() -> None:
     assert first_keys <= second_keys
 
 
+def test_heading_rename_keeps_child_block_keys() -> None:
+    first = parse_markdown("# Старое имя\n\nАбзац под заголовком.\n", "a.md")
+    second = parse_markdown("# Новое имя\n\nАбзац под заголовком.\n", "a.md")
+    first_keys = {block.key for block in first.blocks}
+    second_keys = {block.key for block in second.blocks}
+    assert first_keys == second_keys
+
+
 def test_markdown_registry_renders_html() -> None:
     assert DEFAULT_REGISTRY.supports("chapter.md")
     assert DEFAULT_REGISTRY.supports("chapter.markdown")

@@ -46,13 +46,18 @@ def parse_markdown(content: str, path: str | Path = "document.md") -> ParsedDocu
     meta, start = _front_matter(lines)
     blocks: list[Block] = []
     headings: list[Block] = []
-    stack: list[tuple[int, str]] = []
-    counters: dict[tuple[str, tuple[str, ...]], int] = {}
+    # (heading level, stable section id, heading text)
+    stack: list[tuple[int, int, str]] = []
+    counters: dict[tuple[str, int], int] = {}
+    next_section_id = 1
     ordinal = 0
     title = meta.get("title", "")
 
+    def current_section_id() -> int:
+        return stack[-1][1] if stack else 0
+
     def heading_path() -> tuple[str, ...]:
-        return tuple(text for _, text in stack)
+        return tuple(text for _, _, text in stack)
 
     def add(
         kind: str,
@@ -62,12 +67,16 @@ def parse_markdown(content: str, path: str | Path = "document.md") -> ParsedDocu
         end_line: int,
         level: int | None = None,
         path_override: tuple[str, ...] | None = None,
+        section_id: int | None = None,
     ) -> Block:
         nonlocal ordinal
         path_value = heading_path() if path_override is None else path_override
-        counter_key = (kind, path_value)
+        owner = current_section_id() if section_id is None else section_id
+        counter_key = (kind, owner)
         counters[counter_key] = counters.get(counter_key, 0) + 1
-        key = f"{kind}|{'/'.join(path_value)}|{counters[counter_key]}"
+        # Keys deliberately do not contain heading text: renaming a heading must
+        # not turn every block below it into an unrelated added/deleted block.
+        key = f"{kind}|{owner}|{counters[counter_key]}"
         block = Block(
             key=key,
             kind=kind,
@@ -108,7 +117,10 @@ def parse_markdown(content: str, path: str | Path = "document.md") -> ParsedDocu
             text = heading_match.group(2).strip()
             while stack and stack[-1][0] >= level:
                 stack.pop()
-            stack.append((level, text))
+            parent_section = current_section_id()
+            section_id = next_section_id
+            next_section_id += 1
+            stack.append((level, section_id, text))
             path_value = heading_path()
             add(
                 "heading",
@@ -117,6 +129,7 @@ def parse_markdown(content: str, path: str | Path = "document.md") -> ParsedDocu
                 end_line=i + 1,
                 level=level,
                 path_override=path_value,
+                section_id=parent_section,
             )
             if not title:
                 title = text

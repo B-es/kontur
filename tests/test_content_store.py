@@ -44,6 +44,22 @@ def test_scan_then_save_confirm_and_impact(tmp_path: Path) -> None:
         project.decide_change(change.id, "confirmed")
 
 
+def test_heading_rename_is_one_change_and_reverts(tmp_path: Path) -> None:
+    _write(tmp_path, "chapter.md", "# Старое имя\n\nАбзац под заголовком.\n")
+    project = ContentProject(tmp_path)
+    project.scan()
+
+    saved = project.save_document("chapter.md", "# Новое имя\n\nАбзац под заголовком.\n")
+    assert len(saved.changes) == 1
+    assert saved.changes[0].change_type == "structural"
+    assert saved.changes[0].old_text == "Старое имя"
+
+    change, reverted = project.reject_change(saved.changes[0].id)
+    assert change.status == "rejected"
+    assert reverted is True
+    assert (tmp_path / "documents" / "chapter.md").read_text(encoding="utf-8") == "# Старое имя\n\nАбзац под заголовком.\n"
+
+
 def test_rejected_change_creates_no_impact(tmp_path: Path) -> None:
     _write(tmp_path, "intro.md", "# Введение\n\nКратко.\n")
     _write(tmp_path, "chapter.md", "# Глава\n\nПервая формулировка.\n")
@@ -56,6 +72,7 @@ def test_rejected_change_creates_no_impact(tmp_path: Path) -> None:
     assert rejected.status == "rejected"
     assert impacts == ()
     assert project.list_impacts(status="all") == []
+    assert (tmp_path / "documents" / "chapter.md").read_text(encoding="utf-8") == "# Глава\n\nПервая формулировка.\n"
 
 
 def test_unchanged_save_is_idempotent(tmp_path: Path) -> None:

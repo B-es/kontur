@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .pytest-cache-files-*/
+pytest-cache-files-*/
+.build/
 .tmp-git-test/
 .tmp-content-demo/
 tests/_tmp/

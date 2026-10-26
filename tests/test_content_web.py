@@ -78,12 +78,17 @@ def test_reject_and_agents_and_scan_routes(tmp_path: Path) -> None:
     rejected = client.post(f"/changes/{change.id}/reject", follow_redirects=False)
     assert rejected.status_code == 303
     assert project.list_impacts(status="all") == []
+    assert (tmp_path / "documents" / "chapter.md").read_text(encoding="utf-8") == "# Глава\n\nПервая формулировка.\n"
 
     run = client.post("/agents/run", follow_redirects=False)
     assert run.status_code == 303
     agents_page = client.get("/agents")
     assert agents_page.status_code == 200
     assert "analyst" in agents_page.text
+    assert "Цикл run_" in agents_page.text
+
+    changes_page = client.get("/changes")
+    assert "data-autosubmit" in changes_page.text
 
     scan = client.post("/scan", follow_redirects=False)
     assert scan.status_code == 303

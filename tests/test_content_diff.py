@@ -54,6 +54,16 @@ def test_heading_change_is_structural() -> None:
     assert draft.change_type == "structural"
 
 
+def test_heading_rename_is_not_added_and_deleted_blocks() -> None:
+    old = "# Старое имя\n\nАбзац под заголовком.\n"
+    new = "# Новое имя\n\nАбзац под заголовком.\n"
+    drafts = diff_document(old, new, "chapter.md")
+    assert len(drafts) == 1
+    assert drafts[0].change_type == "structural"
+    assert drafts[0].old_text == "Старое имя"
+    assert drafts[0].new_text == "Новое имя"
+
+
 def test_diff_document_reports_added_block() -> None:
     old = "# Глава\n\nСтарый абзац.\n"
     new = "# Глава\n\nСтарый абзац.\n\nНовый абзац.\n"

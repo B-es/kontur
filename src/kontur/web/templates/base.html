@@ -29,5 +29,21 @@
 <footer class="footer">
   Контур · контентный слой · Markdown · подтверждение человеком перед воздействиями
 </footer>
+<script>
+(() => {
+  const stampKey = (form) =>
+    "kontur:autosubmit:" + (form.dataset.autosubmit || form.action) + ":" + location.pathname;
+  const runAuto = () => {
+    document.querySelectorAll("form[data-autosubmit]").forEach((form) => {
+      const key = stampKey(form);
+      const last = Number(sessionStorage.getItem(key) || 0);
+      if (Date.now() - last < 1500) return;
+      sessionStorage.setItem(key, String(Date.now()));
+      window.setTimeout(() => form.requestSubmit(), 60);
+    });
+  };
+  document.addEventListener("DOMContentLoaded", runAuto);
+})();
+</script>
 </body>
 </html>

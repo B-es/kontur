@@ -163,11 +163,16 @@ def create_app(
     @app.post("/changes/{change_id}/reject")
     def reject_change(change_id: int):
         try:
-            project.decide_change(change_id, "rejected")
+            _, reverted = project.reject_change(change_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Изменение не найдено") from exc
+        message = (
+            "Изменение отклонено; текст возвращён"
+            if reverted
+            else "Изменение отклонено"
+        )
         return RedirectResponse(
-            f"/changes/{change_id}?message={quote('Изменение отклонено')}",
+            f"/changes/{change_id}?message={quote(message)}",
             status_code=303,
         )
 
@@ -195,11 +200,19 @@ def create_app(
 
     @app.get("/agents", response_class=HTMLResponse)
     def agents(request: Request):
-        return render(
-            request,
-            "agents.html",
-            messages=project.store.list_agent_messages(limit=50),
-        )
+        messages = project.store.list_agent_messages(limit=200)
+        grouped: dict[str, list[object]] = {}
+        for item in messages:
+            grouped.setdefault(item.run_id, []).append(item)
+        runs = [
+            {
+                "run_id": run_id,
+                "created_at": items[0].created_at,
+                "messages": list(reversed(items)),
+            }
+            for run_id, items in grouped.items()
+        ]
+        return render(request, "agents.html", runs=runs, messages=messages)
 
     @app.post("/agents/run")
     def run_agents():

@@ -6,7 +6,7 @@
     <h1>Воздействия</h1>
     <p class="muted">Что нужно проверить после подтверждённых семантических изменений.</p>
   </div>
-  <form class="filters" method="get" action="/impacts">
+  <form class="filters" method="get" action="/impacts" data-autosubmit="impacts-filter">
     <select name="status">
       <option value="open" {{ "selected" if status == "open" else "" }}>открытые</option>
       <option value="all" {{ "selected" if status == "all" else "" }}>все</option>

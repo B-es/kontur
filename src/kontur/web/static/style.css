@@ -153,6 +153,16 @@ pre.new { background: #edf5ef; }
 .agent-head { display: flex; gap: .6rem; align-items: baseline; margin-bottom: .25rem; }
 .agent-feed p { margin: 0; }
 
+.agent-run {
+  border: 1px solid var(--line); border-radius: var(--radius);
+  padding: .8rem 1rem; margin-bottom: .9rem; background: #fcfaf4;
+}
+.agent-run:last-child { margin-bottom: 0; }
+.agent-run-head {
+  display: flex; justify-content: space-between; gap: 1rem;
+  padding-bottom: .5rem; border-bottom: 1px solid var(--line);
+}
+
 @media (max-width: 900px) {
   .cards { grid-template-columns: repeat(2, 1fr); }
   .grid-2, .reader-layout, .diff-grid { grid-template-columns: 1fr; }

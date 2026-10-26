@@ -194,6 +194,7 @@ class ImpactDraft:
 @dataclass(frozen=True, slots=True)
 class AgentMessage:
     id: int
+    run_id: str
     agent: str
     role: str
     kind: str

@@ -6,7 +6,7 @@
     <h1>Изменения</h1>
     <p class="muted">Кандидаты семантического diff. Воздействия создаются только после подтверждения человеком.</p>
   </div>
-  <form class="filters" method="get" action="/changes">
+  <form class="filters" method="get" action="/changes" data-autosubmit="changes-filter">
     <select name="status">
       <option value="" {{ "selected" if not status else "" }}>все статусы</option>
       <option value="pending" {{ "selected" if status == "pending" else "" }}>на подтверждении</option>
