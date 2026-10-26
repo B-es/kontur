@@ -70,6 +70,15 @@
   <label class="bulk-select"><input type="checkbox" id="select-all"> Выбрать все</label>
   <span class="muted">Отметьте кандидаты и примените решение сразу к нескольким.</span>
   <div class="bulk-actions">
+    {% if required_roles|length > 1 %}
+    <label class="bulk-role">Роль
+      <select name="role">
+        <option value="">как автор</option>
+        <option value="author">автор</option>
+        <option value="mentor">наставник</option>
+      </select>
+    </label>
+    {% endif %}
     <button type="submit" name="decision" value="approve">Подтвердить выбранные</button>
     <button type="submit" name="decision" value="reject" class="danger">Отклонить выбранные</button>
   </div>

@@ -482,6 +482,7 @@ def create_app(
             impacts=impacts,
             reviews=project.reviews_for(selected.id) if selected else (),
             next_url=next_url,
+            required_roles=project.required_roles(),
             status=status or "",
             doc_path=doc_path or "",
         )
