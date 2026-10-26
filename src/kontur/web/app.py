@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import quote, urlparse
@@ -14,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 
 from ..content.agents.runtime import AgentRuntime
 from ..domain.auth import AuthStore, ROLES, sign_session, verify_session
+from ..domain.logging import request_id_var
 from ..content.graph import (
     NODE_KIND_LABELS,
     RELATION_LABELS,
@@ -57,6 +59,18 @@ def create_app(
     auth: bool | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Контур: содержание работы", version="0.1.0")
+
+    @app.middleware("http")
+    async def request_id_middleware(request: Request, call_next):
+        request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+        token = request_id_var.set(request_id)
+        try:
+            response = await call_next(request)
+        finally:
+            request_id_var.reset(token)
+        response.headers["X-Request-ID"] = request_id
+        return response
+
     project = ContentProject(root, content_dir=content_dir, db_path=db_path)
     app.state.project = project
     auth_enabled = os.environ.get("KONTUR_AUTH", "0") == "1" if auth is None else auth

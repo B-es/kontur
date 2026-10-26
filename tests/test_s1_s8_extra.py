@@ -54,6 +54,25 @@ def test_auth_web_redirect_login_and_admin(tmp_path):
     assert response.status_code == 303
     assert client.get("/documents").status_code == 200
     assert client.get("/admin/users").status_code == 200
+    assert client.get("/health").headers["X-Request-ID"]
+    assert client.get("/health", headers={"X-Request-ID": "trace-1"}).headers["X-Request-ID"] == "trace-1"
+
+
+def test_conform_batch_isolates_a_bad_work(monkeypatch):
+    log = build_ocel([_commit("e" * 40, "2026-01-01T00:00:00Z")], WorkSpec(key="bad", title="Bad"))
+    model = load_builtin_model()
+
+    import kontur.pipeline.conformance as conformance
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(conformance, "conform_work", boom)
+    results = conform_batch(log, model)
+    assert len(results) == 1
+    assert results[0].fitness == 0.0
+    assert results[0].error == "RuntimeError: boom"
+    assert results[0].to_dict()["error"] == "RuntimeError: boom"
 
 
 def test_github_adapter_pull_reviews_and_runs():

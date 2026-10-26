@@ -78,6 +78,7 @@ class ConformanceResult:
     trace_length: int
     steps: tuple[AlignmentStep, ...]
     deviations: tuple[AlignmentStep, ...]
+    error: str = ""
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -89,6 +90,7 @@ class ConformanceResult:
             "trace_length": self.trace_length,
             "deviations": [step.to_dict() for step in self.deviations],
             "alignment": [step.to_dict() for step in self.steps],
+            "error": self.error,
         }
 
 
@@ -390,8 +392,32 @@ def conform_batch(
     *,
     max_states: int = DEFAULT_MAX_STATES,
 ) -> tuple[ConformanceResult, ...]:
-    """Batch alignment with the same limit applied to every work."""
-    return conform_log(log, model, work_ids, max_states=max_states)
+    """Batch alignment with per-work failure isolation (NFR-3)."""
+    if work_ids is None:
+        ids = sorted(obj.id for obj in log.objects.values() if obj.type == "work")
+    else:
+        ids = [resolve_work_id(log, value) for value in work_ids]
+    if not ids:
+        raise NormativeModelError("log contains no work objects")
+    results: list[ConformanceResult] = []
+    for work_id in ids:
+        try:
+            results.append(conform_work(log, work_id, model, max_states=max_states))
+        except Exception as exc:  # noqa: BLE001 - one bad work must not abort the batch
+            results.append(
+                ConformanceResult(
+                    work_id=work_id,
+                    model_id=model.id,
+                    fitness=0.0,
+                    cost=0.0,
+                    c0=0.0,
+                    trace_length=0,
+                    steps=(),
+                    deviations=(),
+                    error=f"{type(exc).__name__}: {exc}",
+                )
+            )
+    return tuple(results)
 
 
 def write_conformance_csv(results: Iterable[ConformanceResult], path: str | Path) -> None:

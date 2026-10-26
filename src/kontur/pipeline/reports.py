@@ -32,6 +32,7 @@ class WorkCard:
     regularity: float | None
     intervention: str | None
     quality: dict[str, object]
+    error: str = ""
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -51,6 +52,7 @@ class WorkCard:
             },
             "intervention": self.intervention,
             "quality": self.quality,
+            "error": self.error,
         }
 
 
@@ -75,6 +77,7 @@ def build_work_card(
         regularity=trajectory.regularity if trajectory else None,
         intervention=decision.intervention if decision else None,
         quality=quality or {},
+        error=conformance.error if conformance else "",
     )
 
 
@@ -154,6 +157,7 @@ def write_experiment_protocol(
     dataset_version: str,
     parameters: dict[str, object],
     cards: Iterable[WorkCard],
+    run_id: str = "",
 ) -> None:
     card_list = list(cards)
     payload = {
@@ -161,6 +165,7 @@ def write_experiment_protocol(
         "system": "kontur 0.1.0",
         "model_id": model_id,
         "dataset_version": dataset_version,
+        "run_id": run_id,
         "parameters": parameters,
         "work_count": len(card_list),
         "works": [card.work_id for card in card_list],

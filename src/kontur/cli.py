@@ -26,6 +26,7 @@ from .pipeline.agents import run_agent_cycle
 from .pipeline.backup import create_backup, verify_backup
 from .pipeline.conformance import (
     ConformanceResult,
+    conform_batch,
     conform_log,
     conform_work,
     write_conformance_csv,
@@ -394,7 +395,7 @@ def _cmd_delete_participant(args: argparse.Namespace) -> int:
 def _cmd_report(args: argparse.Namespace) -> int:
     log = OcelLog.read(args.ocel)
     model = NormativeModel.read(args.model) if args.model else load_builtin_model()
-    results = conform_log(log, model, max_states=args.max_states)
+    results = conform_batch(log, model, max_states=args.max_states)
     metrics = {item.work_id: item for item in trajectory_log(log)}
     report = run_agent_cycle(log, model)
     decisions = {decision.work_id: decision for decision in report.decisions}
@@ -424,6 +425,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
             "risk_threshold": summary.risk_threshold,
         },
         cards=cards,
+        run_id=report.run_id,
     )
     print(f"works: {len(cards)}")
     print(f"risk:  {summary.risk_share:.3f}")

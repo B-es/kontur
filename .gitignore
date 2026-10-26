@@ -20,3 +20,6 @@ out/
 *.sqlite
 *.sqlite3
 .DS_Store
+.coverage
+.coverage.*
+htmlcov/
