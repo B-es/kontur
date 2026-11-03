@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Контур{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=4">
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=5">
 </head>
 <body>
 <header class="topbar">
@@ -17,6 +17,7 @@
     <a href="/changes">Изменения</a>
     <a href="/impacts">Воздействия</a>
     <a href="/agents">Агенты</a>
+    <a href="/science">Наука</a>
     <a href="/settings">Настройки</a>
     {% if current_user %}
       {% if current_user.role == 'admin' %}<a href="/admin/users">Пользователи</a>{% endif %}

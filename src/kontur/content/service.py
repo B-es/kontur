@@ -10,11 +10,13 @@ occurred.  Agents only read confirmed changes and open impacts.
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .diff import SemanticAnalyzer, create_semantic_analyzer, diff_document
@@ -831,6 +833,19 @@ class ContentProject:
             "mentor_name": config.mentor_name,
         }
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        journal = path.with_name("config_journal.jsonl")
+        entry = {
+            "at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "config_sha256": hashlib.sha256(
+                json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+            ).hexdigest(),
+            "review_mode": config.review_mode,
+            "mentor_name": config.mentor_name,
+            "summary_documents": list(config.summary_documents),
+            "edges": len(config.edges),
+        }
+        with journal.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
 
     def list_changes(self, *, status: str | None = None, limit: int = 200) -> list[Change]:
         return self.store.list_changes(status=status, limit=limit)

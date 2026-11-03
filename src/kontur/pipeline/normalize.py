@@ -10,7 +10,7 @@ from ..domain.ids import stable_id
 from ..domain.ocel import Attribute, EventObjectLink, OcelEvent, OcelLog, OcelObject
 from ..domain.ontology import Ontology, load_ontology
 from ..domain.pseudonymize import email_digest, pseudonym_for_email, redact_text
-from ..domain.security import AliasVault
+from ..domain.security import AliasVault, is_bot
 from ..domain.work import WorkSpec
 from ..ports.git_source import RawCommit
 
@@ -58,6 +58,8 @@ def build_ocel(
     seen_artifacts: set[str] = set()
 
     for commit in commits:
+        if is_bot(commit.author_name, commit.author_email):
+            continue
         digest = email_digest(commit.author_email, salt=salt)
         student_id = stable_id("student", digest)
         if student_id not in seen_students:
@@ -109,6 +111,7 @@ def build_ocel(
                 time=to_utc_iso(commit.committer_date),
                 attributes=(
                     Attribute(name="sha", value=commit.sha),
+                    Attribute(name="source", value="git"),
                     Attribute(name="message", value=redact_text(commit.message)),
                     Attribute(name="author_date", value=to_utc_iso(commit.author_date)),
                     Attribute(

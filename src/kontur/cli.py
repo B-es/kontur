@@ -7,12 +7,14 @@ import json
 import os
 import sys
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import __version__
 from .adapters.platform_http import create_platform_source
 from .adapters.sqlite_store import SqliteStore
 from .domain.auth import AuthStore
+from .adapters.pm4py_bridge import import_bpmn_pm4py
 from .domain.bpmn import import_bpmn, import_pnml, write_pnml
 from .domain.security import AliasVault
 from .domain.normative import (
@@ -22,7 +24,7 @@ from .domain.normative import (
 )
 from .domain.ocel import OcelLog
 from .domain.work import WORK_KINDS, WorkSpec
-from .pipeline.agents import run_agent_cycle
+from .pipeline.agents import participant_ids_for_work, run_agent_cycle
 from .pipeline.backup import create_backup, verify_backup
 from .pipeline.conformance import (
     ConformanceResult,
@@ -206,9 +208,22 @@ def _cmd_conform(args: argparse.Namespace) -> int:
     )
     if args.work_id:
         work_id = resolve_work_id(log, args.work_id)
-        results = (conform_work(log, work_id, model),)
+        results = (
+            conform_work(
+                log,
+                work_id,
+                model,
+                max_states=args.max_states,
+                max_cost=args.max_cost,
+            ),
+        )
     else:
-        results = conform_log(log, model)
+        results = conform_log(
+            log,
+            model,
+            max_states=args.max_states,
+            max_cost=args.max_cost,
+        )
 
     for result in results:
         _print_conformance(result)
@@ -315,7 +330,12 @@ def _cmd_extract_platform(args: argparse.Namespace) -> int:
 
 
 def _cmd_bpmn_import(args: argparse.Namespace) -> int:
-    model = import_pnml(args.bpmn, model_id=args.model_id) if args.from_pnml else import_bpmn(args.bpmn, model_id=args.model_id)
+    if args.from_pnml:
+        model = import_pnml(args.bpmn, model_id=args.model_id)
+    elif args.engine == "pm4py":
+        model = import_bpmn_pm4py(args.bpmn, model_id=args.model_id)
+    else:
+        model = import_bpmn(args.bpmn, model_id=args.model_id)
     output = Path(args.out)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
@@ -347,7 +367,22 @@ def _cmd_trajectory(args: argparse.Namespace) -> int:
 def _cmd_agents(args: argparse.Namespace) -> int:
     log = OcelLog.read(args.ocel)
     model = NormativeModel.read(args.model) if args.model else load_builtin_model()
-    report = run_agent_cycle(log, model)
+    store = SqliteStore(args.db) if args.db else None
+    weekly_counts = None
+    participant_weekly_counts = None
+    if store is not None:
+        since = (datetime.now(timezone.utc) - timedelta(days=7)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        weekly_counts = store.weekly_counts(since)
+        participant_weekly_counts = {}
+        for work_id, count in weekly_counts.items():
+            for participant in participant_ids_for_work(log, work_id):
+                participant_weekly_counts[participant] = participant_weekly_counts.get(participant, 0) + count
+    report = run_agent_cycle(
+        log,
+        model,
+        weekly_counts=weekly_counts,
+        participant_weekly_counts=participant_weekly_counts,
+    )
     for decision in report.decisions:
         print(
             f"{decision.work_id}: {decision.intervention} "
@@ -361,10 +396,25 @@ def _cmd_agents(args: argparse.Namespace) -> int:
             encoding="utf-8",
         )
         print(f"out: {output}")
-    if args.db:
-        SqliteStore(args.db).record_interventions(
+    if store is not None:
+        store.record_interventions(
             [decision.to_dict() for decision in report.decisions], run_id=report.run_id
         )
+    return 0
+
+
+def _cmd_interventions(args: argparse.Namespace) -> int:
+    rows = SqliteStore(args.db).list_interventions(work_id=args.work_id, limit=args.limit)
+    print(json.dumps(rows, ensure_ascii=False, indent=2, sort_keys=True))
+    return 0
+
+
+def _cmd_reaction(args: argparse.Namespace) -> int:
+    ok = SqliteStore(args.db).record_reaction(args.id, args.reaction)
+    if not ok:
+        print(f"intervention not found: {args.id}", file=sys.stderr)
+        return 1
+    print(f"intervention {args.id}: {args.reaction}")
     return 0
 
 
@@ -395,16 +445,24 @@ def _cmd_delete_participant(args: argparse.Namespace) -> int:
 def _cmd_report(args: argparse.Namespace) -> int:
     log = OcelLog.read(args.ocel)
     model = NormativeModel.read(args.model) if args.model else load_builtin_model()
-    results = conform_batch(log, model, max_states=args.max_states)
+    results = conform_batch(
+        log, model, max_states=args.max_states, max_cost=args.max_cost
+    )
     metrics = {item.work_id: item for item in trajectory_log(log)}
     report = run_agent_cycle(log, model)
     decisions = {decision.work_id: decision for decision in report.decisions}
+    history: dict[str, list[dict[str, object]]] = {}
+    if args.db:
+        store = SqliteStore(args.db)
+        for item in store.list_interventions(limit=10_000):
+            history.setdefault(str(item.get("work_id", "")), []).append(item)
     cards = [
         build_work_card(
             result.work_id,
             result,
             metrics.get(result.work_id),
             decisions.get(result.work_id),
+            history=history.get(result.work_id, ()),
         )
         for result in results
     ]
@@ -534,6 +592,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="optional path for a JSON conformance report",
     )
+    conform.add_argument("--max-states", type=int, default=200_000)
+    conform.add_argument("--max-cost", type=float, default=None)
     conform.set_defaults(func=_cmd_conform)
 
     web = subparsers.add_parser(
@@ -604,6 +664,7 @@ def build_parser() -> argparse.ArgumentParser:
     bpmn_import.add_argument("--model-id", default="bpmn-import")
     bpmn_import.add_argument("--pnml", default=None, help="optional PNML output")
     bpmn_import.add_argument("--from-pnml", action="store_true", help="import PNML instead of BPMN")
+    bpmn_import.add_argument("--engine", choices=("native", "pm4py"), default="native", help="BPMN importer backend")
     bpmn_import.set_defaults(func=_cmd_bpmn_import)
 
     trajectory = subparsers.add_parser("trajectory", help="compute trajectory metrics for each work")
@@ -624,6 +685,8 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--out", required=True, help="output directory")
     report.add_argument("--dataset-version", default="")
     report.add_argument("--max-states", type=int, default=200_000)
+    report.add_argument("--max-cost", type=float, default=None)
+    report.add_argument("--db", default=None, help="optional intervention database for work-card history")
     report.set_defaults(func=_cmd_report)
 
     dataset = subparsers.add_parser("dataset", help="write or verify a versioned OCEL dataset")
@@ -654,6 +717,18 @@ def build_parser() -> argparse.ArgumentParser:
     dictionaries.add_argument("--model-id", action="append", default=[])
     dictionaries.add_argument("--out", required=True)
     dictionaries.set_defaults(func=_cmd_dictionaries)
+
+    interventions = subparsers.add_parser("interventions", help="list recorded agent interventions")
+    interventions.add_argument("--db", required=True)
+    interventions.add_argument("--work-id", default=None)
+    interventions.add_argument("--limit", type=int, default=200)
+    interventions.set_defaults(func=_cmd_interventions)
+
+    reaction = subparsers.add_parser("reaction", help="record a participant reaction to an intervention")
+    reaction.add_argument("--db", required=True)
+    reaction.add_argument("--id", type=int, required=True)
+    reaction.add_argument("--reaction", choices=("opened", "replied", "ignored"), required=True)
+    reaction.set_defaults(func=_cmd_reaction)
 
     delete_participant_parser = subparsers.add_parser(
         "delete-participant", help="remove a participant and keep anonymized aggregates"

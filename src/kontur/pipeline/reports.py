@@ -33,6 +33,7 @@ class WorkCard:
     intervention: str | None
     quality: dict[str, object]
     error: str = ""
+    intervention_history: tuple[dict[str, object], ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -51,6 +52,7 @@ class WorkCard:
                 "regularity": self.regularity,
             },
             "intervention": self.intervention,
+            "interventions": list(self.intervention_history),
             "quality": self.quality,
             "error": self.error,
         }
@@ -63,6 +65,7 @@ def build_work_card(
     decision: AgentDecision | None = None,
     *,
     quality: dict[str, object] | None = None,
+    history: Iterable[dict[str, object]] | None = None,
 ) -> WorkCard:
     return WorkCard(
         work_id=work_id,
@@ -78,6 +81,7 @@ def build_work_card(
         intervention=decision.intervention if decision else None,
         quality=quality or {},
         error=conformance.error if conformance else "",
+        intervention_history=tuple(history or ()),
     )
 
 
@@ -205,6 +209,7 @@ def write_work_cards_markdown(cards: Iterable[WorkCard], path: str | Path) -> No
                 f"- Энтропия ролей H: {card.role_entropy if card.role_entropy is not None else '—'}",
                 f"- Регулярность R: {card.regularity if card.regularity is not None else '—'}",
                 f"- Вмешательство: {card.intervention or '—'}",
+                f"- История интервенций: {len(card.intervention_history)}",
                 "",
             ]
         )
@@ -251,6 +256,7 @@ def write_work_cards_xlsx(cards: Iterable[WorkCard], path: str | Path) -> None:
             "role_entropy",
             "regularity",
             "intervention",
+            "interventions_count",
         ]
     )
     for card in cards:
@@ -264,6 +270,7 @@ def write_work_cards_xlsx(cards: Iterable[WorkCard], path: str | Path) -> None:
                 card.role_entropy,
                 card.regularity,
                 card.intervention,
+                len(card.intervention_history),
             ]
         )
     workbook.save(target)

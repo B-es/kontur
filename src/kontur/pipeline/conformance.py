@@ -100,11 +100,12 @@ def conform_work(
     model: NormativeModel,
     *,
     max_states: int = DEFAULT_MAX_STATES,
+    max_cost: float | None = None,
 ) -> ConformanceResult:
     """Align one work projection against ``model``."""
     trace = project_work(log, work_id)
     c0 = _c0(trace, model)
-    cost, steps = _search(log, trace, model, max_states=max_states)
+    cost, steps = _search(log, trace, model, max_states=max_states, max_cost=max_cost)
     if c0 <= 0.0:
         fitness = 1.0 if cost <= 0.0 else 0.0
     else:
@@ -128,6 +129,7 @@ def conform_log(
     work_ids: Iterable[str] | None = None,
     *,
     max_states: int = DEFAULT_MAX_STATES,
+    max_cost: float | None = None,
 ) -> tuple[ConformanceResult, ...]:
     """Align every work in the log, or the explicitly supplied work ids."""
     if work_ids is None:
@@ -138,7 +140,7 @@ def conform_log(
         ids = [resolve_work_id(log, value) for value in work_ids]
     if not ids:
         raise NormativeModelError("log contains no work objects")
-    return tuple(conform_work(log, work_id, model, max_states=max_states) for work_id in ids)
+    return tuple(conform_work(log, work_id, model, max_states=max_states, max_cost=max_cost) for work_id in ids)
 
 
 def _c0(trace: tuple[OcelEvent, ...], model: NormativeModel) -> float:
@@ -178,6 +180,7 @@ def _search(
     model: NormativeModel,
     *,
     max_states: int = DEFAULT_MAX_STATES,
+    max_cost: float | None = None,
 ) -> tuple[float, tuple[AlignmentStep, ...]]:
     State = tuple[int, Marking, Overlay]
     start: State = (0, model.initial_marking, ())
@@ -200,6 +203,10 @@ def _search(
         if len(closed) > max_states:
             raise ConformanceLimitError(
                 f"alignment exceeded {max_states} states; reduce the session or raise the limit"
+            )
+        if max_cost is not None and cost > max_cost:
+            raise ConformanceLimitError(
+                f"alignment exceeded cost limit {max_cost}; best path costs {cost:.3f}"
             )
         index, marking, overlay = state
 
@@ -391,6 +398,7 @@ def conform_batch(
     work_ids: Iterable[str] | None = None,
     *,
     max_states: int = DEFAULT_MAX_STATES,
+    max_cost: float | None = None,
 ) -> tuple[ConformanceResult, ...]:
     """Batch alignment with per-work failure isolation (NFR-3)."""
     if work_ids is None:
@@ -402,7 +410,7 @@ def conform_batch(
     results: list[ConformanceResult] = []
     for work_id in ids:
         try:
-            results.append(conform_work(log, work_id, model, max_states=max_states))
+            results.append(conform_work(log, work_id, model, max_states=max_states, max_cost=max_cost))
         except Exception as exc:  # noqa: BLE001 - one bad work must not abort the batch
             results.append(
                 ConformanceResult(
@@ -438,4 +446,3 @@ def write_conformance_csv(results: Iterable[ConformanceResult], path: str | Path
                     len(result.deviations),
                 ]
             )
-

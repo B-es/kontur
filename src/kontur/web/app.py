@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import os
 import uuid
-from dataclasses import replace
+from dataclasses import asdict, replace
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
@@ -33,6 +34,14 @@ from ..content.model import (
 )
 from ..content.parser import parse_markdown
 from ..content.service import ContentProject
+from ..research import (
+    ADVANTAGES,
+    HYPOTHESES,
+    NOVELTY,
+    build_benchmark,
+    build_compliance,
+)
+from ..research.novelty import TESTS_EVIDENCE
 
 WEB_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = WEB_DIR / "templates"
@@ -49,6 +58,15 @@ def _safe_next(value: str, fallback: str) -> str:
 def _redirect_with_message(url: str, message: str) -> RedirectResponse:
     separator = "&" if "?" in url else "?"
     return RedirectResponse(f"{url}{separator}message={quote(message)}", status_code=303)
+
+
+@lru_cache(maxsize=1)
+def _science_data() -> dict[str, object]:
+    """Build the deterministic demonstration bench once per process."""
+    return {
+        "benchmark": build_benchmark(),
+        "compliance": build_compliance(),
+    }
 
 
 def create_app(
@@ -651,6 +669,52 @@ def create_app(
             f"без изменений: {result.unchanged}; кандидатов: {len(result.changes)}"
         )
         return RedirectResponse("/?message=" + quote(message), status_code=303)
+
+    def _render_science(request: Request, section: str) -> HTMLResponse:
+        data = _science_data()
+        return render(
+            request,
+            "science.html",
+            section=section,
+            novelty=NOVELTY,
+            hypotheses=HYPOTHESES,
+            advantages=ADVANTAGES,
+            benchmark=data["benchmark"],
+            compliance=data["compliance"],
+            tests=TESTS_EVIDENCE,
+        )
+
+    @app.get("/science", response_class=HTMLResponse)
+    def science(request: Request):
+        return _render_science(request, "overview")
+
+    @app.get("/science/novelty", response_class=HTMLResponse)
+    def science_novelty(request: Request):
+        return _render_science(request, "novelty")
+
+    @app.get("/science/comparison", response_class=HTMLResponse)
+    def science_comparison(request: Request):
+        return _render_science(request, "comparison")
+
+    @app.get("/science/evidence", response_class=HTMLResponse)
+    def science_evidence(request: Request):
+        return _render_science(request, "evidence")
+
+    @app.get("/science/compliance", response_class=HTMLResponse)
+    def science_compliance(request: Request):
+        return _render_science(request, "compliance")
+
+    @app.get("/api/science")
+    def api_science():
+        data = _science_data()
+        return {
+            "novelty": [asdict(card) for card in NOVELTY],
+            "hypotheses": [asdict(card) for card in HYPOTHESES],
+            "advantages": [asdict(row) for row in ADVANTAGES],
+            "benchmark": data["benchmark"],
+            "compliance": data["compliance"],
+            "tests": TESTS_EVIDENCE,
+        }
 
     @app.get("/health")
     def health():

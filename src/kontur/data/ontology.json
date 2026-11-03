@@ -6,81 +6,144 @@
       "name": "student",
       "label": "Обучающийся",
       "attributes": [
-        { "name": "pseudonym", "type": "string" },
-        { "name": "cohort", "type": "string" },
-        { "name": "group", "type": "string" }
+        {
+          "name": "pseudonym",
+          "type": "string"
+        },
+        {
+          "name": "cohort",
+          "type": "string"
+        },
+        {
+          "name": "group",
+          "type": "string"
+        }
       ]
     },
     {
       "name": "team",
       "label": "Команда",
       "attributes": [
-        { "name": "team_key", "type": "string" },
-        { "name": "size", "type": "int" }
+        {
+          "name": "team_key",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "int"
+        }
       ]
     },
     {
       "name": "work",
       "label": "Работа",
       "attributes": [
-        { "name": "kind", "type": "string" },
-        { "name": "title", "type": "string" },
-        { "name": "deadline", "type": "string" }
+        {
+          "name": "kind",
+          "type": "string"
+        },
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "deadline",
+          "type": "string"
+        }
       ]
     },
     {
       "name": "iteration",
       "label": "Этап",
       "attributes": [
-        { "name": "number", "type": "int" },
-        { "name": "planned_start", "type": "string" },
-        { "name": "planned_end", "type": "string" }
+        {
+          "name": "number",
+          "type": "int"
+        },
+        {
+          "name": "planned_start",
+          "type": "string"
+        },
+        {
+          "name": "planned_end",
+          "type": "string"
+        }
       ]
     },
     {
       "name": "artifact",
       "label": "Артефакт",
       "attributes": [
-        { "name": "path", "type": "string" },
-        { "name": "media_type", "type": "string" }
+        {
+          "name": "path",
+          "type": "string"
+        },
+        {
+          "name": "media_type",
+          "type": "string"
+        }
       ]
     },
     {
       "name": "review",
       "label": "Ревью",
       "attributes": [
-        { "name": "verdict", "type": "string" },
-        { "name": "comments", "type": "int" }
+        {
+          "name": "verdict",
+          "type": "string"
+        },
+        {
+          "name": "comments",
+          "type": "int"
+        }
       ]
     },
     {
       "name": "task",
       "label": "Задача",
       "attributes": [
-        { "name": "status", "type": "string" },
-        { "name": "estimate", "type": "int" }
+        {
+          "name": "status",
+          "type": "string"
+        },
+        {
+          "name": "estimate",
+          "type": "int"
+        }
       ]
     },
     {
       "name": "checkpoint",
       "label": "Контрольная точка",
       "attributes": [
-        { "name": "due", "type": "string" },
-        { "name": "kind", "type": "string" }
+        {
+          "name": "due",
+          "type": "string"
+        },
+        {
+          "name": "kind",
+          "type": "string"
+        }
       ]
     },
     {
       "name": "role",
       "label": "Роль",
       "attributes": [
-        { "name": "kind", "type": "string" }
+        {
+          "name": "kind",
+          "type": "string"
+        }
       ]
     },
     {
       "name": "collection",
       "label": "Коллекция",
       "attributes": [
-        { "name": "collection_key", "type": "string" }
+        {
+          "name": "collection_key",
+          "type": "string"
+        }
       ]
     }
   ],
@@ -89,282 +152,965 @@
       "name": "commit",
       "label": "Коммит",
       "attributes": [
-        { "name": "sha", "type": "string" },
-        { "name": "message", "type": "string" },
-        { "name": "author_date", "type": "datetime" },
-        { "name": "committer_date", "type": "datetime" },
-        { "name": "insertions", "type": "int" },
-        { "name": "deletions", "type": "int" },
-        { "name": "files_changed", "type": "int" },
-        { "name": "is_merge", "type": "bool" },
-        { "name": "parent_count", "type": "int" },
-        { "name": "parents", "type": "string" },
-        { "name": "branches", "type": "string" },
-        { "name": "tags", "type": "string" }
+        {
+          "name": "sha",
+          "type": "string"
+        },
+        {
+          "name": "message",
+          "type": "string"
+        },
+        {
+          "name": "author_date",
+          "type": "datetime"
+        },
+        {
+          "name": "committer_date",
+          "type": "datetime"
+        },
+        {
+          "name": "insertions",
+          "type": "int"
+        },
+        {
+          "name": "deletions",
+          "type": "int"
+        },
+        {
+          "name": "files_changed",
+          "type": "int"
+        },
+        {
+          "name": "is_merge",
+          "type": "bool"
+        },
+        {
+          "name": "parent_count",
+          "type": "int"
+        },
+        {
+          "name": "parents",
+          "type": "string"
+        },
+        {
+          "name": "branches",
+          "type": "string"
+        },
+        {
+          "name": "tags",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "changes", "object_types": ["artifact"], "min": 0, "max": null },
-        { "qualifier": "in_iteration", "object_types": ["iteration"], "min": 0, "max": 1 },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "changes",
+          "object_types": [
+            "artifact"
+          ],
+          "min": 0,
+          "max": null
+        },
+        {
+          "qualifier": "in_iteration",
+          "object_types": [
+            "iteration"
+          ],
+          "min": 0,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "artifact_edit",
       "label": "Редактирование артефакта",
       "attributes": [
-        { "name": "version", "type": "int" }
+        {
+          "name": "version",
+          "type": "int"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "changes", "object_types": ["artifact"], "min": 1, "max": null },
-        { "qualifier": "in_iteration", "object_types": ["iteration"], "min": 0, "max": 1 },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "changes",
+          "object_types": [
+            "artifact"
+          ],
+          "min": 1,
+          "max": null
+        },
+        {
+          "qualifier": "in_iteration",
+          "object_types": [
+            "iteration"
+          ],
+          "min": 0,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "artifact_comment",
       "label": "Комментарий к артефакту",
       "attributes": [
-        { "name": "body", "type": "string" }
+        {
+          "name": "body",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "changes", "object_types": ["artifact"], "min": 1, "max": null },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "changes",
+          "object_types": [
+            "artifact"
+          ],
+          "min": 1,
+          "max": null
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "branch_create",
       "label": "Создание ветви",
       "attributes": [
-        { "name": "branch", "type": "string" }
+        {
+          "name": "branch",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "changes", "object_types": ["artifact"], "min": 0, "max": null },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "changes",
+          "object_types": [
+            "artifact"
+          ],
+          "min": 0,
+          "max": null
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "branch_merge",
       "label": "Слияние ветви",
       "attributes": [
-        { "name": "branch", "type": "string" }
+        {
+          "name": "branch",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "changes", "object_types": ["artifact"], "min": 0, "max": null },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "changes",
+          "object_types": [
+            "artifact"
+          ],
+          "min": 0,
+          "max": null
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "branch_delete",
       "label": "Удаление ветви",
       "attributes": [
-        { "name": "branch", "type": "string" }
+        {
+          "name": "branch",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "changes", "object_types": ["artifact"], "min": 0, "max": null },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "changes",
+          "object_types": [
+            "artifact"
+          ],
+          "min": 0,
+          "max": null
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "pr_open",
       "label": "Открытие запроса на слияние",
       "attributes": [
-        { "name": "pr_id", "type": "string" },
-        { "name": "title", "type": "string" }
+        {
+          "name": "pr_id",
+          "type": "string"
+        },
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 },
-        { "qualifier": "in_iteration", "object_types": ["iteration"], "min": 0, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "in_iteration",
+          "object_types": [
+            "iteration"
+          ],
+          "min": 0,
+          "max": 1
+        }
       ]
     },
     {
       "name": "pr_update",
       "label": "Обновление запроса на слияние",
       "attributes": [
-        { "name": "pr_id", "type": "string" },
-        { "name": "state", "type": "string" }
+        {
+          "name": "pr_id",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "pr_close",
       "label": "Закрытие запроса на слияние",
       "attributes": [
-        { "name": "pr_id", "type": "string" }
+        {
+          "name": "pr_id",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "pr_merge",
       "label": "Слияние запроса",
       "attributes": [
-        { "name": "pr_id", "type": "string" }
+        {
+          "name": "pr_id",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 },
-        { "qualifier": "contains_review", "object_types": ["review"], "min": 0, "max": null }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "contains_review",
+          "object_types": [
+            "review"
+          ],
+          "min": 0,
+          "max": null
+        }
       ]
     },
     {
       "name": "review_submit",
       "label": "Отправка ревью",
       "attributes": [
-        { "name": "review_id", "type": "string" },
-        { "name": "verdict", "type": "string" },
-        { "name": "comments", "type": "int" }
+        {
+          "name": "review_id",
+          "type": "string"
+        },
+        {
+          "name": "verdict",
+          "type": "string"
+        },
+        {
+          "name": "comments",
+          "type": "int"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "reviewer", "object_types": ["student"], "min": 1, "max": 1 },
-        { "qualifier": "review", "object_types": ["review"], "min": 1, "max": 1 },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "reviewer",
+          "object_types": [
+            "student"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "review",
+          "object_types": [
+            "review"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "review_approve",
       "label": "Ревью одобрено",
       "attributes": [
-        { "name": "review_id", "type": "string" }
+        {
+          "name": "review_id",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "reviewer", "object_types": ["student"], "min": 1, "max": 1 },
-        { "qualifier": "review", "object_types": ["review"], "min": 1, "max": 1 },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "reviewer",
+          "object_types": [
+            "student"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "review",
+          "object_types": [
+            "review"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "review_request_changes",
       "label": "Запрошены изменения",
       "attributes": [
-        { "name": "review_id", "type": "string" },
-        { "name": "comments", "type": "int" }
+        {
+          "name": "review_id",
+          "type": "string"
+        },
+        {
+          "name": "comments",
+          "type": "int"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "reviewer", "object_types": ["student"], "min": 1, "max": 1 },
-        { "qualifier": "review", "object_types": ["review"], "min": 1, "max": 1 },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "reviewer",
+          "object_types": [
+            "student"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "review",
+          "object_types": [
+            "review"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "comment",
       "label": "Комментарий",
       "attributes": [
-        { "name": "comment_id", "type": "string" },
-        { "name": "body", "type": "string" }
+        {
+          "name": "comment_id",
+          "type": "string"
+        },
+        {
+          "name": "body",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "relates_to_task", "object_types": ["task"], "min": 0, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_task",
+          "object_types": [
+            "task"
+          ],
+          "min": 0,
+          "max": 1
+        }
       ]
     },
     {
       "name": "issue_open",
       "label": "Открытие задачи",
       "attributes": [
-        { "name": "issue_id", "type": "string" },
-        { "name": "title", "type": "string" }
+        {
+          "name": "issue_id",
+          "type": "string"
+        },
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "relates_to_task", "object_types": ["task"], "min": 0, "max": 1 },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_task",
+          "object_types": [
+            "task"
+          ],
+          "min": 0,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "issue_close",
       "label": "Закрытие задачи",
       "attributes": [
-        { "name": "issue_id", "type": "string" }
+        {
+          "name": "issue_id",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "relates_to_task", "object_types": ["task"], "min": 0, "max": 1 },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_task",
+          "object_types": [
+            "task"
+          ],
+          "min": 0,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "ci_run",
       "label": "Запуск сборки",
       "attributes": [
-        { "name": "run_id", "type": "string" },
-        { "name": "status", "type": "string" }
+        {
+          "name": "run_id",
+          "type": "string"
+        },
+        {
+          "name": "status",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "initiator", "object_types": ["student", "team"], "min": 0, "max": 1 },
-        { "qualifier": "artifact", "object_types": ["artifact"], "min": 0, "max": null },
-        { "qualifier": "relates_to_work", "object_types": ["work"], "min": 1, "max": 1 }
+        {
+          "qualifier": "initiator",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 0,
+          "max": 1
+        },
+        {
+          "qualifier": "artifact",
+          "object_types": [
+            "artifact"
+          ],
+          "min": 0,
+          "max": null
+        },
+        {
+          "qualifier": "relates_to_work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "checkpoint_passed",
       "label": "Контрольная точка пройдена",
       "attributes": [
-        { "name": "checkpoint_id", "type": "string" }
+        {
+          "name": "checkpoint_id",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "work", "object_types": ["work"], "min": 1, "max": 1 },
-        { "qualifier": "checkpoint", "object_types": ["checkpoint"], "min": 1, "max": 1 }
+        {
+          "qualifier": "work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "checkpoint",
+          "object_types": [
+            "checkpoint"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "checkpoint_missed",
       "label": "Контрольная точка пропущена",
       "attributes": [
-        { "name": "checkpoint_id", "type": "string" }
+        {
+          "name": "checkpoint_id",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "work", "object_types": ["work"], "min": 1, "max": 1 },
-        { "qualifier": "checkpoint", "object_types": ["checkpoint"], "min": 1, "max": 1 }
+        {
+          "qualifier": "work",
+          "object_types": [
+            "work"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "checkpoint",
+          "object_types": [
+            "checkpoint"
+          ],
+          "min": 1,
+          "max": 1
+        }
       ]
     },
     {
       "name": "manuscript_version",
       "label": "Версия рукописи",
       "attributes": [
-        { "name": "version", "type": "string" }
+        {
+          "name": "version",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "relates_to_artifact", "object_types": ["artifact"], "min": 1, "max": null },
-        { "qualifier": "in_iteration", "object_types": ["iteration"], "min": 0, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_artifact",
+          "object_types": [
+            "artifact"
+          ],
+          "min": 1,
+          "max": null
+        },
+        {
+          "qualifier": "in_iteration",
+          "object_types": [
+            "iteration"
+          ],
+          "min": 0,
+          "max": 1
+        }
       ]
     },
     {
       "name": "revision_response",
       "label": "Ответ на замечания",
       "attributes": [
-        { "name": "response_id", "type": "string" }
+        {
+          "name": "response_id",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "relates_to_artifact", "object_types": ["artifact"], "min": 1, "max": null },
-        { "qualifier": "in_iteration", "object_types": ["iteration"], "min": 0, "max": 1 },
-        { "qualifier": "reviewer", "object_types": ["student"], "min": 0, "max": 1 },
-        { "qualifier": "review", "object_types": ["review"], "min": 0, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_artifact",
+          "object_types": [
+            "artifact"
+          ],
+          "min": 1,
+          "max": null
+        },
+        {
+          "qualifier": "in_iteration",
+          "object_types": [
+            "iteration"
+          ],
+          "min": 0,
+          "max": 1
+        },
+        {
+          "qualifier": "reviewer",
+          "object_types": [
+            "student"
+          ],
+          "min": 0,
+          "max": 1
+        },
+        {
+          "qualifier": "review",
+          "object_types": [
+            "review"
+          ],
+          "min": 0,
+          "max": 1
+        }
       ]
     },
     {
       "name": "resubmission",
       "label": "Повторная подача",
       "attributes": [
-        { "name": "submission_id", "type": "string" }
+        {
+          "name": "submission_id",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
       ],
       "links": [
-        { "qualifier": "author", "object_types": ["student", "team"], "min": 1, "max": 1 },
-        { "qualifier": "relates_to_artifact", "object_types": ["artifact"], "min": 1, "max": null },
-        { "qualifier": "in_iteration", "object_types": ["iteration"], "min": 0, "max": 1 }
+        {
+          "qualifier": "author",
+          "object_types": [
+            "student",
+            "team"
+          ],
+          "min": 1,
+          "max": 1
+        },
+        {
+          "qualifier": "relates_to_artifact",
+          "object_types": [
+            "artifact"
+          ],
+          "min": 1,
+          "max": null
+        },
+        {
+          "qualifier": "in_iteration",
+          "object_types": [
+            "iteration"
+          ],
+          "min": 0,
+          "max": 1
+        }
       ]
     }
   ]

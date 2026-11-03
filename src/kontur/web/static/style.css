@@ -267,3 +267,47 @@ tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .inline { display: inline-flex; gap: 6px; align-items: center; margin: 0; }
 .inline select { width: auto; }
 button.danger, .danger { color: #b91c1c; }
+
+/* Science / research pages */
+.science-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 2rem;
+  padding: 1.4rem 1.6rem;
+  background: linear-gradient(135deg, #17191f, #232735);
+  color: #e5e7eb;
+  border-radius: 18px;
+  margin-bottom: 1rem;
+}
+.science-head h1 { color: #fff; margin: .2rem 0 .5rem; }
+.science-head .muted { color: #aeb4c2; max-width: 58rem; }
+.eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: .72rem; color: #8b5cf6; font-weight: 700; }
+.science-score { min-width: 12rem; text-align: right; }
+.science-score strong { display: block; font-size: 2.4rem; color: #22c55e; line-height: 1; }
+.science-score span, .science-score small { display: block; color: #aeb4c2; font-size: .82rem; margin-top: .35rem; }
+.science-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1rem 0; }
+.science-tabs a { padding: .45rem .8rem; border-radius: 999px; background: #fff; border: 1px solid #d8d3c7; text-decoration: none; color: #333; font-size: .9rem; }
+.science-tabs a.active { background: #17191f; color: #fff; border-color: #17191f; }
+.science-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .9rem; margin-bottom: 1rem; }
+.science-stack { display: grid; gap: 1rem; }
+.science-card h3 { margin: .25rem 0 .5rem; }
+.science-card.wide h2 { margin-top: .2rem; }
+.science-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .78rem; color: #8b5cf6; font-weight: 700; }
+.science-dl { display: grid; grid-template-columns: 11rem 1fr; gap: .4rem .8rem; }
+.science-dl dt { font-weight: 600; color: #5b5f6b; }
+.science-dl dd { margin: 0; }
+.metric-card { padding: 1rem 1.1rem; }
+.metric-card span { display: block; color: #6b7280; font-size: .8rem; }
+.metric-card strong { display: block; font-size: 1.55rem; margin: .2rem 0; }
+.metric-card small { color: #8a8f9c; }
+.science-two { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
+.table.compact td, .table.compact th { padding: .45rem .55rem; font-size: .86rem; }
+.table .strong { font-weight: 700; }
+.table-wrap { overflow-x: auto; }
+@media (max-width: 760px) {
+  .science-head { flex-direction: column; }
+  .science-score { text-align: left; }
+  .science-two { grid-template-columns: 1fr; }
+  .science-dl { grid-template-columns: 1fr; }
+}

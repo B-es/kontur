@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+{% block title %}Наука · Контур{% endblock %}
+{% block content %}
+<section class="science-head">
+  <div>
+    <p class="eyebrow">Доказательная база прототипа</p>
+    <h1>Научная новизна, сравнения и проверка</h1>
+    <p class="muted">
+      Страница показывает, <strong>что именно</strong> реализовано в «Контуре»,
+      какие гипотезы проверяются и чем метод отличается от существующих подходов.
+      Числа на вкладке «Сравнение» рассчитаны на синтетическом демонстрационном
+      наборе; это не результаты пилота.
+    </p>
+  </div>
+  <div class="science-score">
+    <strong>{{ compliance.percent }}%</strong>
+    <span>функциональных требований ТЗ</span>
+    <small>{{ compliance.ready }} из {{ compliance.total }}</small>
+  </div>
+</section>
+
+<nav class="science-tabs">
+  <a class="{{ 'active' if section == 'overview' }}" href="/science">Обзор</a>
+  <a class="{{ 'active' if section == 'novelty' }}" href="/science/novelty">Новизна N1–N4</a>
+  <a class="{{ 'active' if section == 'comparison' }}" href="/science/comparison">Сравнение H1–H2</a>
+  <a class="{{ 'active' if section == 'evidence' }}" href="/science/evidence">Траектория, H4 и тесты</a>
+  <a class="{{ 'active' if section == 'compliance' }}" href="/science/compliance">Соответствие ТЗ</a>
+  <a href="/api/science">JSON</a>
+</nav>
+
+{% if section == 'overview' %}
+<section class="science-grid">
+  {% for card in novelty %}
+  <article class="panel science-card">
+    <div class="science-code">{{ card.code }}</div>
+    <h3>{{ card.title }}</h3>
+    <p>{{ card.claim }}</p>
+    <p class="muted small">{{ card.evidence }}</p>
+  </article>
+  {% endfor %}
+</section>
+
+<section class="panel">
+  <h2>Чем отличается от других способов</h2>
+  <p class="muted">Сравнение по функциям, а не по «качеству»: у каждого класса инструментов своя задача.</p>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Критерий</th><th>Контур</th><th>Git-аналитика</th><th>LMS</th><th>Классический process mining</th><th>LLM-ассистент</th></tr></thead>
+      <tbody>
+      {% for row in advantages %}
+        <tr><td>{{ row.criterion }}</td><td class="strong">{{ row.kontur }}</td><td>{{ row.git_insights }}</td><td>{{ row.lms }}</td><td>{{ row.classical_pm }}</td><td>{{ row.llm_assistant }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Гипотезы и статус проверки</h2>
+  <div class="science-grid">
+    {% for item in hypotheses %}
+    <article class="science-card">
+      <div class="science-code">{{ item.code }}</div>
+      <h3>{{ item.statement }}</h3>
+      <p class="muted small">Метрика: {{ item.metric }}</p>
+      <p class="muted small">База: {{ item.baseline }}</p>
+      <span class="tag">{{ item.status }}</span>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if section == 'novelty' %}
+<section class="science-stack">
+  {% for card in novelty %}
+  <article class="panel science-card wide">
+    <div class="science-code">{{ card.code }}</div>
+    <h2>{{ card.title }}</h2>
+    <p>{{ card.claim }}</p>
+    <dl class="science-dl">
+      <dt>Реализация</dt><dd>{{ card.implementation }}</dd>
+      <dt>Что проверяет</dt><dd>{{ card.evidence }}</dd>
+      <dt>Ограничение</dt><dd>{{ card.limitation }}</dd>
+    </dl>
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if section == 'comparison' %}
+<section class="science-grid">
+  <article class="panel metric-card"><span>Событий</span><strong>{{ benchmark.h1.events }}</strong><small>в синтетическом наборе</small></article>
+  <article class="panel metric-card"><span>Многообъектных событий</span><strong>{{ (benchmark.h1.multi_object_share * 100)|round(1) }}%</strong><small>{{ benchmark.h1.multi_object_events }} из {{ benchmark.h1.events }}</small></article>
+  <article class="panel metric-card"><span>Потеряно связей в XES</span><strong>{{ benchmark.h1.xes_lost_links }}</strong><small>из {{ benchmark.h1.event_object_links }}</small></article>
+  <article class="panel metric-card"><span>Вопросов анализа</span><strong>{{ benchmark.h1.ocel_analysis_questions }} / {{ benchmark.h1.xes_analysis_questions }}</strong><small>OCEL / XES</small></article>
+</section>
+
+<section class="panel">
+  <h2>H1. OCEL против плоского XES</h2>
+  <p class="muted">Один и тот же набор: {{ benchmark.h1.events }} событий, {{ benchmark.h1.objects }} объектов, {{ benchmark.h1.xes_traces }} трасс XES. В XES каждое событие сохраняет только принадлежность работе; автор, ревью и другие объектные связи теряются.</p>
+  <div class="science-two">
+    <div>
+      <h3>Что сохраняет OCEL</h3>
+      <ul class="plain-list">
+        <li>автор события;</li>
+        <li>изменяемый артефакт;</li>
+        <li>ревью и его вердикт;</li>
+        <li>итерацию и контрольную точку;</li>
+        <li>связи «объект — объект»;</li>
+        <li>несколько объектов в одном событии.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Что теряет XES-проекция</h3>
+      <ul class="plain-list">
+        <li>связи события с участником и ревью;</li>
+        <li>различение автора и ревьюера;</li>
+        <li>межобъектные ограничения выравнивания;</li>
+        <li>часть вопросов анализа.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>H2. Взвешенная и невзвешенная стоимость</h2>
+  <p class="muted">AUC считается по синтетической разметке «проблемный / нормальный». На этом наборе оба варианта разделяют классы, но взвешенная стоимость даёт разный разрыв для разных классов нарушений.</p>
+  <div class="science-grid">
+    <article class="metric-card"><span>ROC-AUC, взвешенная</span><strong>{{ benchmark.h2.weighted_auc }}</strong></article>
+    <article class="metric-card"><span>ROC-AUC, невзвешенная</span><strong>{{ benchmark.h2.unweighted_auc }}</strong></article>
+    <article class="metric-card"><span>Разрыв risk</span><strong>{{ benchmark.h2.weighted_separation }}</strong><small>средний risk проблемных минус нормальных</small></article>
+  </div>
+  <div class="table-wrap">
+    <table class="table compact">
+      <thead><tr><th>Кейс</th><th>Последовательность</th><th>Проблема</th><th>Взвеш. fitness</th><th>Невзвеш. fitness</th><th>Отклонения</th><th>Интервенция</th></tr></thead>
+      <tbody>
+      {% for row in benchmark.h2.cases %}
+        <tr>
+          <td>{{ row.case }}</td>
+          <td class="mono small">{{ row.sequence|join(' → ') }}</td>
+          <td>{{ 'да' if row.problem else 'нет' }}</td>
+          <td>{{ row.weighted_fitness }}</td>
+          <td>{{ row.unweighted_fitness }}</td>
+          <td>{{ row.deviations }}</td>
+          <td>{{ row.intervention }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small">{{ benchmark.h2.note }}</p>
+</section>
+{% endif %}
+
+{% if section == 'evidence' %}
+<section class="panel">
+  <h2>H3. Траектория против активности</h2>
+  <p class="muted">Показатель траектории — интенсивность смены ролей; базовая метрика — число действий. На синтетическом наборе связь с условной экспертной оценкой показана ниже; это проверка механики, не вывод пилота.</p>
+  <div class="science-grid">
+    <article class="metric-card"><span>Спирмен: траектория</span><strong>{{ benchmark.h3.intensity_spearman }}</strong></article>
+    <article class="metric-card"><span>Спирмен: активность</span><strong>{{ benchmark.h3.activity_spearman }}</strong></article>
+  </div>
+  <div class="table-wrap">
+    <table class="table compact">
+      <thead><tr><th>Кейс</th><th>Актов</th><th>I</th><th>H</th><th>R</th><th>Оценка</th></tr></thead>
+      <tbody>
+      {% for row in benchmark.h3.cases %}
+        <tr><td>{{ row.case }}</td><td>{{ row.acts }}</td><td>{{ row.intensity }}</td><td>{{ row.role_entropy }}</td><td>{{ row.regularity }}</td><td>{{ row.expert_score }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small">{{ benchmark.h3.note }}</p>
+</section>
+
+<section class="panel">
+  <h2>H4. Offline-реплей интервенций</h2>
+  <p class="muted">Агент выбирает i0–i4 по соответствию, траектории и недельной нагрузке. Это распределение решений, а не измеренный эффект: активная доставка и реакции — этап B.</p>
+  <div class="science-grid">
+    {% for key, value in benchmark.h4.interventions.items() %}
+    <article class="metric-card"><span>{{ key }}</span><strong>{{ value }}</strong><small>решений</small></article>
+    {% endfor %}
+    <article class="metric-card"><span>Активных</span><strong>{{ (benchmark.h4.active_share * 100)|round(0) }}%</strong></article>
+  </div>
+  <p class="muted small">{{ benchmark.h4.note }}</p>
+</section>
+
+<section class="panel">
+  <h2>Тесты, покрытие и производительность</h2>
+  <div class="science-grid">
+    <article class="metric-card"><span>Тестов</span><strong>{{ tests.tests }}</strong><small>{{ tests.suite }}</small></article>
+    <article class="metric-card"><span>Покрытие</span><strong>{{ tests.coverage }}</strong><small>порог NFR-8 — 60%</small></article>
+    <article class="metric-card"><span>10 000 коммитов</span><strong>{{ tests.benchmark_10k }}</strong></article>
+    <article class="metric-card"><span>100 работ</span><strong>{{ tests.benchmark_100_works }}</strong></article>
+  </div>
+  <p class="muted small">Полный прогон: <code>{{ tests.suite }}</code>. Покрытие измеряется <code>scripts/coverage_check.py</code>; бенчмарки — <code>scripts/benchmark_10k.py</code>.</p>
+</section>
+{% endif %}
+
+{% if section == 'compliance' %}
+<section class="panel">
+  <h2>Соответствие ТЗ</h2>
+  <p class="muted">
+    Функциональная готовность: <strong>{{ compliance.ready }} / {{ compliance.total }}</strong>.
+    Это проверка наличия и связности механизмов; эмпирические H1–H4 и пилотная
+    валидация вынесены в отдельный этап.
+  </p>
+  {% for group in compliance.sections %}
+  <h3>{{ group.title }}</h3>
+  <div class="table-wrap">
+    <table class="table compact">
+      <thead><tr><th>Код</th><th>Требование</th><th>Доказательство в коде</th><th>Статус</th></tr></thead>
+      <tbody>
+      {% for item in group.requirements %}
+        <tr><td class="mono">{{ item.code }}</td><td>{{ item.title }}</td><td class="muted small">{{ item.evidence }}</td><td><span class="tag ok">{{ item.status }}</span></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+  <p class="muted small">{{ compliance.note }}</p>
+</section>
+{% endif %}
+{% endblock %}

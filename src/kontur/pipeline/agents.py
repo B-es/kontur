@@ -244,6 +244,19 @@ class NotifierAgent(Agent):
         )
 
 
+def participant_ids_for_work(log: OcelLog, work_id: str) -> tuple[str, ...]:
+    """Return students/teams linked to the work through its events."""
+    found: set[str] = set()
+    for event in log.events.values():
+        if not any(link.object_id == work_id for link in event.links):
+            continue
+        for link in event.links:
+            obj = log.objects.get(link.object_id)
+            if obj is not None and obj.type in {"student", "team"}:
+                found.add(obj.id)
+    return tuple(sorted(found))
+
+
 class AgentRuntime:
     """Runs the seven process agents for every work."""
 
@@ -263,12 +276,24 @@ class AgentRuntime:
         model: NormativeModel,
         *,
         weekly_counts: dict[str, int] | None = None,
+        participant_weekly_counts: dict[str, int] | None = None,
         repeated_rejections: dict[str, int] | None = None,
     ):
         self.log = log
         self.model = model
         self.weekly_counts = weekly_counts or {}
+        self.participant_weekly_counts = participant_weekly_counts or {}
         self.repeated_rejections = repeated_rejections or {}
+
+    def _weekly_count(self, work_id: str) -> int:
+        if self.participant_weekly_counts:
+            total = sum(
+                self.participant_weekly_counts.get(participant, 0)
+                for participant in participant_ids_for_work(self.log, work_id)
+            )
+            if total:
+                return total
+        return self.weekly_counts.get(work_id, 0)
 
     def run(self, work_ids: Iterable[str] | None = None) -> AgentReport:
         results = conform_log(self.log, self.model, work_ids)
@@ -277,7 +302,7 @@ class AgentRuntime:
             coordinator_decision(
                 result,
                 trajectories[result.work_id],
-                weekly_count=self.weekly_counts.get(result.work_id, 0),
+                weekly_count=self._weekly_count(result.work_id),
                 repeated_rejections=self.repeated_rejections.get(result.work_id, 0),
             )
             for result in results
@@ -408,11 +433,13 @@ def run_agent_cycle(
     *,
     work_ids: Iterable[str] | None = None,
     weekly_counts: dict[str, int] | None = None,
+    participant_weekly_counts: dict[str, int] | None = None,
     repeated_rejections: dict[str, int] | None = None,
 ) -> AgentReport:
     return AgentRuntime(
         log,
         model,
         weekly_counts=weekly_counts,
+        participant_weekly_counts=participant_weekly_counts,
         repeated_rejections=repeated_rejections,
     ).run(work_ids)

@@ -104,12 +104,15 @@ def _event(
         return False
     if event_id in log.events:
         return False
+    event_attributes = tuple(attributes)
+    if not any(attribute.name == "source" for attribute in event_attributes):
+        event_attributes = (Attribute(name="source", value="platform"),) + event_attributes
     log.add_event(
         OcelEvent(
             id=event_id,
             type=event_type,
             time=time,
-            attributes=tuple(attributes),
+            attributes=event_attributes,
             links=tuple(links),
         )
     )

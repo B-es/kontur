@@ -34,6 +34,8 @@ class DatasetManifest:
     object_count: int
     source: str = ""
     version: str = "1"
+    date_min: str = ""
+    date_max: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -44,6 +46,8 @@ class DatasetManifest:
             "ocel": {"path": self.ocel_path, "sha256": self.ocel_sha256},
             "event_count": self.event_count,
             "object_count": self.object_count,
+            "date_min": self.date_min,
+            "date_max": self.date_max,
         }
 
 
@@ -59,6 +63,7 @@ def write_dataset(
     target.mkdir(parents=True, exist_ok=True)
     ocel_path = target / "ocel.json"
     log.write(ocel_path)
+    times = sorted(event.time for event in log.events.values())
     manifest = DatasetManifest(
         id=dataset_id or target.name,
         created_at=_utc_now(),
@@ -67,6 +72,8 @@ def write_dataset(
         event_count=len(log.events),
         object_count=len(log.objects),
         source=source,
+        date_min=times[0] if times else "",
+        date_max=times[-1] if times else "",
     )
     (target / "manifest.json").write_text(
         json.dumps(manifest.to_dict(), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
@@ -83,7 +90,7 @@ def read_manifest(path: str | Path) -> dict[str, Any]:
 
 
 def verify_dataset(path: str | Path) -> dict[str, Any]:
-    """Verify the OCEL checksum recorded in the dataset manifest."""
+    """Verify checksum, event/object counts and date range of a snapshot."""
     root = Path(path)
     manifest = read_manifest(root)
     ocel_path = root / str(manifest["ocel"]["path"])
@@ -91,9 +98,42 @@ def verify_dataset(path: str | Path) -> dict[str, Any]:
         raise FileNotFoundError(f"dataset OCEL file not found: {ocel_path}")
     actual = sha256_file(ocel_path)
     expected = str(manifest["ocel"]["sha256"])
-    return {
+    result: dict[str, Any] = {
         "ok": actual == expected,
         "expected": expected,
         "actual": actual,
         "path": str(ocel_path),
+        "event_count": None,
+        "object_count": None,
+        "date_min": "",
+        "date_max": "",
+        "problems": [],
     }
+    if actual != expected:
+        result["problems"].append("checksum mismatch")
+        return result
+
+    try:
+        log = OcelLog.read(ocel_path)
+    except Exception as exc:  # noqa: BLE001 - malformed snapshot is a verification failure
+        result["ok"] = False
+        result["problems"].append(f"cannot parse OCEL: {exc}")
+        return result
+
+    times = sorted(event.time for event in log.events.values())
+    date_min = times[0] if times else ""
+    date_max = times[-1] if times else ""
+    result["event_count"] = len(log.events)
+    result["object_count"] = len(log.objects)
+    result["date_min"] = date_min
+    result["date_max"] = date_max
+    if int(manifest.get("event_count", -1)) != len(log.events):
+        result["problems"].append("event_count mismatch")
+    if int(manifest.get("object_count", -1)) != len(log.objects):
+        result["problems"].append("object_count mismatch")
+    if str(manifest.get("date_min", "")) != date_min:
+        result["problems"].append("date_min mismatch")
+    if str(manifest.get("date_max", "")) != date_max:
+        result["problems"].append("date_max mismatch")
+    result["ok"] = not result["problems"]
+    return result

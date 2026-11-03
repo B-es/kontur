@@ -7,6 +7,7 @@ adapters share a small pagination helper; authentication is a bearer token.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import time
 from typing import Any, Iterable
 from urllib.parse import quote
 
@@ -63,15 +64,25 @@ class HttpPlatformSource:
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         url = path if path.startswith("http") else f"{self.base_url}{path}"
-        try:
-            response = self._client.get(url, headers=self._headers, params=params)
-        except Exception as exc:  # httpx transport and timeout errors
-            raise PlatformSourceError(f"{self.name} request failed: {exc}") from exc
-        if response.status_code >= 400:
-            raise PlatformSourceError(
-                f"{self.name} {url} returned {response.status_code}: {response.text[:300]}"
-            )
-        return response.json()
+        last_error = ""
+        for attempt in range(4):
+            try:
+                response = self._client.get(url, headers=self._headers, params=params)
+            except Exception as exc:  # httpx transport and timeout errors
+                raise PlatformSourceError(f"{self.name} request failed: {exc}") from exc
+            if response.status_code < 400:
+                return response.json()
+            last_error = f"{response.status_code}: {response.text[:300]}"
+            if response.status_code == 429 or response.status_code >= 500:
+                retry_after = response.headers.get("Retry-After", "")
+                try:
+                    delay = float(retry_after)
+                except (TypeError, ValueError):
+                    delay = min(2.0 ** attempt, 8.0)
+                time.sleep(max(0.0, min(delay, 10.0)))
+                continue
+            raise PlatformSourceError(f"{self.name} {url} returned {last_error}")
+        raise PlatformSourceError(f"{self.name} {url} rate limit exhausted: {last_error}")
 
     def _paginate(self, path: str, params: dict[str, Any] | None = None) -> Iterable[dict[str, Any]]:
         page = 1

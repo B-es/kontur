@@ -197,7 +197,7 @@ def test_graph_renders_visible_nodes_and_cache_busted_css(tmp_path: Path) -> Non
     assert 'class="graph-stage"' in page.text
     assert "#8b5cf6" in page.text
     assert "#22c55e" in page.text
-    assert "style.css?v=4" in page.text
+    assert "style.css?v=5" in page.text
 
     payload = client.get("/api/documents/graph.md/graph").json()
     assert payload["stats"]["nodes"] >= 4

@@ -15,6 +15,7 @@ import json
 import os
 import re
 import secrets
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
@@ -52,6 +53,21 @@ class AliasVault:
         self._key = key or self._load_key()
         self._data: dict[str, str] = {}
         self._load()
+
+    @property
+    def access_log_path(self) -> Path:
+        return self.path.with_suffix(self.path.suffix + ".access.log")
+
+    def _audit(self, action: str, pseudonym: str) -> None:
+        """Append an access record without the personal identifier itself (NFR-4)."""
+        entry = {
+            "at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "action": action,
+            "pseudonym": pseudonym,
+        }
+        self.access_log_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.access_log_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
 
     def _load_key(self) -> bytes:
         env = os.environ.get("KONTUR_ALIAS_KEY", "")
@@ -96,16 +112,21 @@ class AliasVault:
         pseudonym = pseudonym_for_email(email, salt=self.salt)
         self._data[pseudonym] = email.strip().lower()
         self._save()
+        self._audit("put", pseudonym)
         return pseudonym
 
     def resolve(self, pseudonym: str) -> str | None:
-        return self._data.get(pseudonym)
+        value = self._data.get(pseudonym)
+        if value is not None:
+            self._audit("resolve", pseudonym)
+        return value
 
     def forget(self, pseudonym: str) -> bool:
         if pseudonym not in self._data:
             return False
         del self._data[pseudonym]
         self._save()
+        self._audit("forget", pseudonym)
         return True
 
     def digest(self, email: str) -> str:

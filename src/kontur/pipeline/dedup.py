@@ -8,8 +8,16 @@ from typing import Callable
 from ..domain.ocel import OcelEvent, OcelLog
 
 
+def _source(event: OcelEvent) -> str:
+    for attr in event.attributes:
+        if attr.name == "source":
+            return str(attr.value)
+    return ""
+
+
 def default_key(event: OcelEvent) -> tuple[object, ...]:
     return (
+        _source(event),
         event.type,
         event.time,
         tuple(sorted((link.object_id, link.qualifier) for link in event.links)),
