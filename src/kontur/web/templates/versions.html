@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Версии · {{ document.title }}{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="crumbs"><a href="/documents">Документы</a> / <a href="/documents/{{ document.path|urlquote }}">{{ document.title }}</a> / версии</p>
+    <h1>История версий</h1>
+    <p class="muted">{{ document.path }} · текущая версия v{{ document.version }}</p>
+  </div>
+</section>
+
+<section class="panel">
+  {% if versions %}
+  <table>
+    <thead><tr><th>Версия</th><th>Автор</th><th>Роль</th><th>Создана</th><th>Хеш</th><th></th></tr></thead>
+    <tbody>
+    {% for item in versions %}
+      <tr>
+        <td>v{{ item.version }}</td>
+        <td>{{ item.author_login or "—" }}</td>
+        <td>{{ item.actor_role }}</td>
+        <td>{{ item.created_at }}</td>
+        <td><code>{{ item.content_hash[:12] }}</code></td>
+        <td><a href="/documents/{{ document.path|urlquote }}/versions/{{ item.version }}">открыть</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="muted">Версии ещё не записаны.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Сбор корпуса · Контур{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="crumbs">Администрирование</p>
+    <h1>Сбор корпуса</h1>
+    <p class="muted">Сводка по работам, документам, версиям и событиям. Доступ только администратору.</p>
+  </div>
+</section>
+
+<section class="metric-grid">
+  <article class="metric-card"><span class="metric-value">{{ stats.works }}</span><span class="metric-label">работ</span></article>
+  <article class="metric-card"><span class="metric-value">{{ stats.documents }}</span><span class="metric-label">документов</span></article>
+  <article class="metric-card"><span class="metric-value">{{ stats.versions }}</span><span class="metric-label">версий</span></article>
+  <article class="metric-card"><span class="metric-value">{{ stats.events }}</span><span class="metric-label">событий</span></article>
+  <article class="metric-card"><span class="metric-value">{{ stats.comments }}</span><span class="metric-label">комментариев</span></article>
+  <article class="metric-card"><span class="metric-value">{{ stats.supervisors }}</span><span class="metric-label">смотрящих</span></article>
+  <article class="metric-card"><span class="metric-value">{{ stats.pending_changes }}</span><span class="metric-label">на подтверждении</span></article>
+  <article class="metric-card"><span class="metric-value">{{ stats.open_comments }}</span><span class="metric-label">открытых комментариев</span></article>
+</section>
+
+<section class="panel">
+  <h2>Работы</h2>
+  {% if works %}
+  <table>
+    <thead><tr><th>Работа</th><th>Тип</th><th>Документов</th><th>Смотрящие</th></tr></thead>
+    <tbody>
+    {% for work in works %}
+      <tr>
+        <td><a href="/works/{{ work.key|urlquote }}">{{ work.title }}</a><br><span class="muted">{{ work.key }}</span></td>
+        <td>{{ work.kind_label }}</td>
+        <td>{{ work.document_count }}</td>
+        <td>{{ work.summary_documents|length }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">Работ пока нет.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Документы</h2>
+  {% if documents %}
+  <table>
+    <thead><tr><th>Путь</th><th>Заголовок</th><th>Версия</th><th>Обновлён</th></tr></thead>
+    <tbody>
+    {% for document in documents %}
+      <tr>
+        <td><a href="/documents/{{ document.path|urlquote }}">{{ document.path }}</a></td>
+        <td>{{ document.title }}</td>
+        <td>v{{ document.version }}</td>
+        <td>{{ document.updated_at }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">Документов пока нет.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Последние версии</h2>
+  {% if recent_versions %}
+  <table>
+    <thead><tr><th>Документ</th><th>Версия</th><th>Автор</th><th>Роль</th><th>Создана</th></tr></thead>
+    <tbody>
+    {% for version in recent_versions %}
+      <tr>
+        <td>{{ version.doc_path }}</td>
+        <td>v{{ version.version }}</td>
+        <td>{{ version.author_login or "—" }}</td>
+        <td>{{ version.actor_role }}</td>
+        <td>{{ version.created_at }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">Версий пока нет.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Последние события</h2>
+  {% if recent_events %}
+  <table>
+    <thead><tr><th>Когда</th><th>Событие</th><th>Документ</th><th>Автор</th><th>Данные</th></tr></thead>
+    <tbody>
+    {% for event in recent_events %}
+      <tr>
+        <td>{{ event.created_at }}</td>
+        <td><code>{{ event.event_type }}</code></td>
+        <td>{{ event.doc_path or "—" }}</td>
+        <td>{{ event.actor_login or "—" }}{% if event.actor_role %} · {{ event.actor_role }}{% endif %}</td>
+        <td>{{ event.payload }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">Событий пока нет.</p>{% endif %}
+</section>
+{% endblock %}

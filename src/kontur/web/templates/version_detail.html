@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Версия v{{ version.version }} · {{ document.title }}{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="crumbs"><a href="/documents">Документы</a> / <a href="/documents/{{ document.path|urlquote }}">{{ document.title }}</a> / <a href="/documents/{{ document.path|urlquote }}/versions">версии</a> / v{{ version.version }}</p>
+    <h1>Версия v{{ version.version }}</h1>
+    <p class="muted">Автор: {{ version.author_login or "—" }} · роль: {{ version.actor_role }} · {{ version.created_at }} · <code>{{ version.content_hash[:12] }}</code></p>
+  </div>
+</section>
+
+<div class="reader-layout">
+  <aside class="panel outline">
+    <h2>Комментарии</h2>
+    {% if comments %}
+      <ul class="comment-list">
+      {% for comment in comments %}
+        <li class="comment">
+          <div class="comment-head">{{ comment.author_login or "—" }} · {{ comment.created_at }} · {{ comment.status_label }}</div>
+          {% if comment.block_key %}<div class="muted">блок: <code>{{ comment.block_key }}</code>{% if comment.anchor %} · {{ comment.anchor }}{% endif %}</div>{% endif %}
+          <div>{{ comment.body }}</div>
+          {% if comment.status == "open" and can_comment %}
+          <form method="post" action="/documents/{{ document.path|urlquote }}/versions/{{ version.version }}/comments/{{ comment.id }}/resolve" class="inline">
+            <button type="submit" class="secondary">Закрыть</button>
+          </form>
+          {% endif %}
+        </li>
+      {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">Комментариев нет.</p>
+    {% endif %}
+    {% if can_comment %}
+    <form method="post" action="/documents/{{ document.path|urlquote }}/versions/{{ version.version }}/comments">
+      <label>Комментарий к версии
+        <textarea name="body" rows="4" required></textarea>
+      </label>
+      <label>Блок (необязательно)
+        <input name="block_key" placeholder="paragraph|...">
+      </label>
+      <label>Якорь / цитата (необязательно)
+        <input name="anchor" placeholder="фрагмент текста">
+      </label>
+      <button type="submit">Добавить комментарий</button>
+    </form>
+    {% endif %}
+  </aside>
+
+  <article class="panel prose">
+    {{ rendered|safe }}
+  </article>
+</div>
+{% endblock %}

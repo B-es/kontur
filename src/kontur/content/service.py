@@ -19,6 +19,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .collaboration import CollaborationStore
 from .diff import SemanticAnalyzer, create_semantic_analyzer, diff_document
 from .graph import DocumentGraph, build_document_graph
 from .model import (
@@ -27,8 +28,10 @@ from .model import (
     ChangeReview,
     Citation,
     CitationDraft,
+    ContentEvent,
     DependencyEdge,
     Document,
+    DocumentVersion,
     Impact,
     ImpactDraft,
     ProjectConfig,
@@ -38,7 +41,11 @@ from .model import (
     SaveResult,
     Source,
     SourceDraft,
+    SupervisionMode,
+    VersionComment,
     Work,
+    WorkMember,
+    WorkSettings,
 )
 from .parser import parse_markdown
 from .registry import DEFAULT_REGISTRY, DocumentTypeRegistry
@@ -65,6 +72,19 @@ INTRO_HEADINGS = {"введение", "вступление", "introduction", "a
 CONCLUSION_HEADINGS = {"заключение", "выводы", "conclusion", "conclusions", "summary"}
 
 _UNSAFE_TITLE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+
+def actor_fields(actor: dict[str, object] | None) -> tuple[int, str, str]:
+    """Return (user_id, login, role) for local and authenticated actors."""
+    if not actor:
+        return 0, "local", "author"
+    try:
+        user_id = int(actor.get("sub", 0) or 0)
+    except (TypeError, ValueError):
+        user_id = 0
+    login = str(actor.get("login") or "local")
+    role = str(actor.get("role") or "author")
+    return user_id, login, role
 
 
 class ContentProject:
@@ -96,6 +116,7 @@ class ContentProject:
         self.analyzer = analyzer or create_semantic_analyzer()
         default_db = self.root / ".kontur" / (self.content_dir if self.content_dir != "." else "root") / "content.sqlite"
         self.store = ContentStore(db_path or default_db)
+        self.collab = CollaborationStore(self.store.path)
 
     # indexing ----------------------------------------------------------
 
@@ -120,6 +141,23 @@ class ContentProject:
                     updated_at=utc_now(),
                 )
                 self.store.upsert_document(document)
+                self.collab.record_version(
+                    relative,
+                    1,
+                    content,
+                    digest,
+                    author_login="scan",
+                    actor_role="system",
+                )
+                self.collab.ensure_work(self.work_key_for(relative))
+                self.collab.record_event(
+                    self.work_key_for(relative),
+                    "document_indexed",
+                    doc_path=relative,
+                    version=1,
+                    actor_login="scan",
+                    actor_role="system",
+                )
                 indexed += 1
                 continue
             if existing.content_hash == digest:
@@ -142,6 +180,25 @@ class ContentProject:
                 updated_at=utc_now(),
             )
             self.store.upsert_document(document)
+            self.collab.record_version(
+                relative,
+                document.version,
+                content,
+                digest,
+                author_login="scan",
+                actor_role="system",
+                parent_version=existing.version,
+            )
+            self.collab.ensure_work(self.work_key_for(relative))
+            self.collab.record_event(
+                self.work_key_for(relative),
+                "document_scanned",
+                doc_path=relative,
+                version=document.version,
+                actor_login="scan",
+                actor_role="system",
+                payload=str(len(drafts)),
+            )
             self.store.supersede_pending_changes(relative, document.version)
             all_changes.extend(
                 self.store.add_changes(
@@ -160,8 +217,18 @@ class ContentProject:
             changes=tuple(all_changes),
         )
 
-    def save_document(self, path: str | Path, content: str) -> SaveResult:
+    def save_document(
+        self,
+        path: str | Path,
+        content: str,
+        *,
+        actor: dict[str, object] | None = None,
+        actor_role: str | None = None,
+        publish: bool = False,
+    ) -> SaveResult:
         relative = self._relative(path)
+        user_id, login, role = actor_fields(actor)
+        role = actor_role or role
         if not self.registry.supports(relative):
             raise ValueError(f"unsupported document type: {relative}")
         parsed = self.registry.parse(relative, content)
@@ -193,6 +260,28 @@ class ContentProject:
             updated_at=utc_now(),
         )
         self.store.upsert_document(document)
+        self.collab.record_version(
+            relative,
+            version,
+            content,
+            digest,
+            author_id=user_id,
+            author_login=login,
+            actor_role=role,
+            parent_version=existing.version if existing else 0,
+        )
+        work_key = self.work_key_for(relative)
+        self.collab.ensure_work(work_key)
+        self.collab.record_event(
+            work_key,
+            "document_created" if created else "document_saved",
+            doc_path=relative,
+            version=version,
+            actor_id=user_id,
+            actor_login=login,
+            actor_role=role,
+            payload=str(len(drafts)),
+        )
         self.store.supersede_pending_changes(relative, document.version)
         changes = (
             self.store.add_changes(
@@ -203,6 +292,9 @@ class ContentProject:
             if existing is not None
             else []
         )
+        if publish and role in {"mentor", "admin", "supervisor"}:
+            for change in changes:
+                self.decide_change(change.id, "confirmed", actor=actor)
         self.refresh_sources()
         self.refresh_edges()
         return SaveResult(document=document, changes=tuple(changes), created=created)
@@ -280,7 +372,13 @@ class ContentProject:
     def work_by_key(self, key: str) -> Work | None:
         return next((work for work in self.list_works() if work.key == key), None)
 
-    def create_work(self, title: str, kind: str) -> Work:
+    def create_work(
+        self,
+        title: str,
+        kind: str,
+        *,
+        actor: dict[str, object] | None = None,
+    ) -> Work:
         """Create a folder-group or a monolith file and return the new work."""
         if kind not in {"group", "monolith"}:
             raise ValueError("kind must be group or monolith")
@@ -293,7 +391,8 @@ class ContentProject:
                 suffix += 1
             self.content_root.joinpath(folder).mkdir(parents=True, exist_ok=True)
             path = f"{folder}/Введение.md"
-            self.save_document(path, "# Введение\n\n")
+            self.collab.ensure_work(folder)
+            self.save_document(path, "# Введение\n\n", actor=actor)
         else:
             stem = clean
             suffix = 2
@@ -301,19 +400,247 @@ class ContentProject:
                 stem = f"{clean} {suffix}"
                 suffix += 1
             path = f"{stem}.md"
-            self.save_document(path, f"# {clean}\n\n")
+            self.collab.ensure_work(path)
+            self.save_document(path, f"# {clean}\n\n", actor=actor)
         work = self.work_by_key(self.work_key_for(path))
         if work is None:  # pragma: no cover - defensive
             raise RuntimeError("work was not created")
+        user_id, login, role = actor_fields(actor)
+        self.collab.add_member(work.key, user_id, login, "author", ("comment", "edit"), added_by=user_id)
         return work
+
+    # collaboration -----------------------------------------------------
+
+    def work_settings(self, work_key: str) -> WorkSettings:
+        return self.collab.settings(work_key)
+
+    def work_members(self, work_key: str) -> list[WorkMember]:
+        return self.collab.members(work_key)
+
+    def _active_member(self, work_key: str, actor: dict[str, object] | None) -> WorkMember | None:
+        user_id, _, _ = actor_fields(actor)
+        return next(
+            (member for member in self.collab.members(work_key) if member.user_id == user_id),
+            None,
+        )
+
+    def can_view_work(self, work_key: str, actor: dict[str, object] | None) -> bool:
+        _, _, role = actor_fields(actor)
+        if role == "admin":
+            return True
+        members = self.collab.members(work_key)
+        if not members:
+            return True  # legacy/unclaimed work
+        return self._active_member(work_key, actor) is not None
+
+    def can_manage_work(self, work_key: str, actor: dict[str, object] | None) -> bool:
+        _, _, role = actor_fields(actor)
+        if role == "admin":
+            return True
+        members = self.collab.members(work_key)
+        if not members:
+            return True
+        member = self._active_member(work_key, actor)
+        return member is not None and member.role == "author"
+
+    def can_supervise(self, work_key: str, actor: dict[str, object] | None) -> bool:
+        _, _, role = actor_fields(actor)
+        if role == "admin":
+            return True
+        member = self._active_member(work_key, actor)
+        return member is not None and member.role == "supervisor"
+
+    def can_edit_document(self, path: str, actor: dict[str, object] | None) -> bool:
+        work_key = self.work_key_for(path)
+        if not self.can_view_work(work_key, actor):
+            return False
+        _, _, role = actor_fields(actor)
+        if role == "admin":
+            return True
+        members = self.collab.members(work_key)
+        if not members:
+            return True
+        member = self._active_member(work_key, actor)
+        if member is None:
+            return False
+        return member.role == "author" or member.can_edit
+
+    def can_comment(self, path: str, actor: dict[str, object] | None) -> bool:
+        work_key = self.work_key_for(path)
+        if not self.can_view_work(work_key, actor):
+            return False
+        _, _, role = actor_fields(actor)
+        if role == "admin":
+            return True
+        members = self.collab.members(work_key)
+        if not members:
+            return True
+        member = self._active_member(work_key, actor)
+        return member is not None and member.can_comment
+
+    def add_supervisor(
+        self,
+        work_key: str,
+        user_id: int,
+        login: str,
+        *,
+        permissions: Sequence[str] = ("comment",),
+        actor: dict[str, object] | None = None,
+    ) -> WorkMember:
+        if not self.can_manage_work(work_key, actor):
+            raise PermissionError("only the work author can add supervisors")
+        actor_id, actor_login, actor_role = actor_fields(actor)
+        member = self.collab.add_member(
+            work_key,
+            int(user_id),
+            login,
+            "supervisor",
+            tuple(permissions),
+            added_by=actor_id,
+        )
+        self.collab.record_event(
+            work_key,
+            "supervisor_added",
+            actor_id=actor_id,
+            actor_login=actor_login,
+            actor_role=actor_role,
+            payload=f"{login}:{','.join(member.permissions)}",
+        )
+        return member
+
+    def remove_supervisor(
+        self,
+        work_key: str,
+        user_id: int,
+        *,
+        actor: dict[str, object] | None = None,
+    ) -> None:
+        if not self.can_manage_work(work_key, actor) and not self.can_supervise(work_key, actor):
+            raise PermissionError("only the author or a supervisor can remove a supervisor")
+        self.collab.remove_member(work_key, int(user_id))
+        actor_id, actor_login, actor_role = actor_fields(actor)
+        self.collab.record_event(
+            work_key,
+            "supervisor_removed",
+            actor_id=actor_id,
+            actor_login=actor_login,
+            actor_role=actor_role,
+            payload=str(user_id),
+        )
+
+    def set_supervision_mode(
+        self,
+        work_key: str,
+        mode: str,
+        *,
+        actor: dict[str, object] | None = None,
+    ) -> WorkSettings:
+        if not self.can_supervise(work_key, actor):
+            raise PermissionError("only a supervisor or admin can change the supervision mode")
+        settings = self.collab.set_mode(work_key, mode, actor_fields(actor)[1])
+        actor_id, actor_login, actor_role = actor_fields(actor)
+        self.collab.record_event(
+            work_key,
+            "supervision_mode_changed",
+            actor_id=actor_id,
+            actor_login=actor_login,
+            actor_role=actor_role,
+            payload=mode,
+        )
+        return settings
+
+    def document_versions(self, path: str) -> list[DocumentVersion]:
+        return self.collab.versions(self._relative(path))
+
+    def document_version(self, path: str, version: int) -> DocumentVersion:
+        return self.collab.version(self._relative(path), version)
+
+    def version_comments(self, path: str, version: int | None = None) -> list[VersionComment]:
+        return self.collab.comments(doc_path=self._relative(path), version=version)
+
+    def add_version_comment(
+        self,
+        path: str,
+        version: int,
+        body: str,
+        *,
+        block_key: str | None = None,
+        anchor: str = "",
+        actor: dict[str, object] | None = None,
+    ) -> VersionComment:
+        relative = self._relative(path)
+        if not self.can_comment(relative, actor):
+            raise PermissionError("commenting is not allowed for this work")
+        actor_id, actor_login, actor_role = actor_fields(actor)
+        comment = self.collab.add_comment(
+            self.work_key_for(relative),
+            relative,
+            int(version),
+            body,
+            block_key=block_key,
+            anchor=anchor,
+            author_id=actor_id,
+            author_login=actor_login,
+            author_role=actor_role,
+        )
+        self.collab.record_event(
+            self.work_key_for(relative),
+            "version_comment_added",
+            doc_path=relative,
+            version=int(version),
+            actor_id=actor_id,
+            actor_login=actor_login,
+            actor_role=actor_role,
+            block_key=block_key,
+            payload=str(comment.id),
+        )
+        return comment
+
+    def work_history(self, work_key: str) -> dict[str, object]:
+        work = self.work_by_key(work_key)
+        if work is None:
+            raise KeyError(work_key)
+        versions: list[DocumentVersion] = []
+        for path in work.documents:
+            versions.extend(self.collab.versions(path))
+        versions.sort(key=lambda item: (item.created_at, item.id), reverse=True)
+        return {
+            "work": work,
+            "settings": self.work_settings(work_key),
+            "members": self.work_members(work_key),
+            "versions": versions,
+            "events": self.collab.events(work_key=work_key, limit=300),
+            "comments": self.collab.comments(work_key=work_key),
+        }
+
+    def collaboration_stats(self) -> dict[str, int]:
+        return self.collab.stats()
 
     # confirmation and impact ------------------------------------------
 
-    def decide_change(self, change_id: int, status: str) -> tuple[Change, tuple[Impact, ...]]:
+    def decide_change(
+        self,
+        change_id: int,
+        status: str,
+        *,
+        actor: dict[str, object] | None = None,
+    ) -> tuple[Change, tuple[Impact, ...]]:
         if status == "rejected":
-            change, _ = self.reject_change(change_id)
+            change, _ = self.reject_change(change_id, actor=actor)
             return change, ()
         change = self.store.decide_change(change_id, status)
+        user_id, login, role = actor_fields(actor)
+        self.collab.record_event(
+            self.work_key_for(change.doc_path),
+            f"change_{status}",
+            doc_path=change.doc_path,
+            version=change.target_version,
+            actor_id=user_id,
+            actor_login=login,
+            actor_role=role,
+            block_key=change.block_key,
+            payload=change.summary,
+        )
         impacts: tuple[Impact, ...] = ()
         if status == "confirmed":
             drafts = self.impacts_for(change)
@@ -321,7 +648,12 @@ class ContentProject:
             impacts = tuple(self._check_impact(impact) for impact in created)
         return change, impacts
 
-    def reject_change(self, change_id: int) -> tuple[Change, bool]:
+    def reject_change(
+        self,
+        change_id: int,
+        *,
+        actor: dict[str, object] | None = None,
+    ) -> tuple[Change, bool]:
         """Reject a candidate and restore the affected block when possible.
 
         The return flag tells the web layer whether the document was actually
@@ -336,6 +668,18 @@ class ContentProject:
         if change.status == "pending":
             reverted = self._revert_change(change)
         change = self.store.decide_change(change_id, "rejected")
+        user_id, login, role = actor_fields(actor)
+        self.collab.record_event(
+            self.work_key_for(change.doc_path),
+            "change_rejected",
+            doc_path=change.doc_path,
+            version=change.target_version,
+            actor_id=user_id,
+            actor_login=login,
+            actor_role=role,
+            block_key=change.block_key,
+            payload=change.summary,
+        )
         return change, reverted
 
     def _revert_change(self, change: Change) -> bool:
@@ -778,7 +1122,13 @@ class ContentProject:
 
     # review modes ------------------------------------------------------
 
-    def required_roles(self) -> tuple[str, ...]:
+    def required_roles(self, work_key: str | None = None) -> tuple[str, ...]:
+        if work_key is not None and self.work_members(work_key):
+            settings = self.work_settings(work_key)
+            if settings.mode == "approval":
+                return ("mentor",)
+            if settings.mode in {"solo", "advisory"}:
+                return ("author",)
         mode = self.config.review_mode
         if mode == "mentor":
             return ("mentor",)
@@ -795,18 +1145,38 @@ class ContentProject:
         reviewer_role: str,
         decision: str,
         comment: str = "",
+        *,
+        actor: dict[str, object] | None = None,
     ) -> Change:
-        if reviewer_role not in self.required_roles():
-            raise ValueError(f"role {reviewer_role!r} cannot review in mode {self.config.review_mode!r}")
+        change = self.store.get_change(change_id)
+        if change is None:
+            raise KeyError(f"change {change_id} not found")
+        work_key = self.work_key_for(change.doc_path)
+        required = self.required_roles(work_key)
+        if reviewer_role not in required:
+            raise ValueError(
+                f"role {reviewer_role!r} cannot review work in mode {self.work_settings(work_key).mode!r}"
+            )
         if decision not in {"approve", "reject"}:
             raise ValueError("decision must be 'approve' or 'reject'")
         self.store.add_review(change_id, reviewer_role, decision, comment)
+        actor_id, actor_login, actor_role = actor_fields(actor)
+        self.collab.record_event(
+            work_key,
+            "change_reviewed",
+            doc_path=change.doc_path,
+            version=change.target_version,
+            actor_id=actor_id,
+            actor_login=actor_login,
+            actor_role=actor_role,
+            block_key=change.block_key,
+            payload=f"{reviewer_role}:{decision}",
+        )
         reviews = {review.reviewer_role: review.decision for review in self.store.list_reviews(change_id)}
         if any(value == "reject" for value in reviews.values()):
-            return self.reject_change(change_id)[0]
-        required = set(self.required_roles())
-        if required.issubset(reviews) and all(reviews[role] == "approve" for role in required):
-            return self.decide_change(change_id, "confirmed")[0]
+            return self.reject_change(change_id, actor=actor)[0]
+        if required and all(reviews.get(role) == "approve" for role in required):
+            return self.decide_change(change_id, "confirmed", actor=actor)[0]
         change = self.store.get_change(change_id)
         if change is None:
             raise KeyError(f"change {change_id} not found")
@@ -953,13 +1323,15 @@ class ContentProject:
         return text.strip().strip(" .:—-").lower()
 
     def stats(self) -> dict[str, int]:
-        return {
+        stats = {
             "documents": self.store.count_documents(),
             "works": len(self.list_works()),
             "pending_changes": self.store.count_changes("pending"),
             "confirmed_changes": self.store.count_changes("confirmed"),
             "open_impacts": len(self.store.list_impacts(status="open")),
         }
+        stats.update(self.collab.stats())
+        return stats
 
 
 def load_project_config(root: str | Path) -> ProjectConfig:

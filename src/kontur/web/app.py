@@ -25,15 +25,18 @@ from ..content.graph import (
 from ..content.model import (
     CHANGE_TYPE_LABELS,
     CITATION_STATUS_LABELS,
+    MEMBER_ROLE_LABELS,
+    PERMISSION_LABELS,
     RECOMMENDATION_KIND_LABELS,
     REVIEW_MODE_LABELS,
     SEVERITY_LABELS,
     SOURCE_KIND_LABELS,
     STATUS_LABELS,
+    SUPERVISION_MODE_LABELS,
     WORK_KIND_LABELS,
 )
 from ..content.parser import parse_markdown
-from ..content.service import ContentProject
+from ..content.service import ContentProject, actor_fields
 from ..research import (
     ADVANTAGES,
     HYPOTHESES,
@@ -108,8 +111,24 @@ def create_app(
     templates.env.filters["citation_status_label"] = lambda value: CITATION_STATUS_LABELS.get(value, value)
     templates.env.filters["recommendation_kind_label"] = lambda value: RECOMMENDATION_KIND_LABELS.get(value, value)
     templates.env.filters["review_mode_label"] = lambda value: REVIEW_MODE_LABELS.get(value, value)
+    templates.env.filters["supervision_mode_label"] = lambda value: SUPERVISION_MODE_LABELS.get(value, value)
+    templates.env.filters["member_role_label"] = lambda value: MEMBER_ROLE_LABELS.get(value, value)
+    templates.env.filters["permission_label"] = lambda value: PERMISSION_LABELS.get(value, value)
+
+    def _actor(request: Request) -> dict[str, object]:
+        user = getattr(request.state, "user", None)
+        if user:
+            return dict(user)
+        return {"sub": 0, "login": "local", "role": "author"}
+
+    def _require_admin(request: Request) -> dict[str, object]:
+        actor = _actor(request)
+        if actor.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="admin role required")
+        return actor
 
     def render(request: Request, name: str, **context: object) -> HTMLResponse:
+        actor = _actor(request)
         context.setdefault("stats", project.stats())
         context.setdefault("content_dir", project.content_dir)
         context.setdefault("works", project.list_works())
@@ -117,7 +136,9 @@ def create_app(
         context.setdefault("mentor_name", project.config.mentor_name)
         context.setdefault("required_roles", project.required_roles())
         context.setdefault("message", request.query_params.get("message", ""))
-        context.setdefault("current_user", getattr(request.state, "user", None))
+        context.setdefault("current_user", actor)
+        context.setdefault("is_admin", actor.get("role") == "admin")
+        context.setdefault("auth_enabled", auth_store is not None)
         return templates.TemplateResponse(request, name, context)
 
     def _safe_local(value: str, fallback: str = "/") -> str:
@@ -234,9 +255,9 @@ def create_app(
         return render(request, "work_new.html", title="", kind="group")
 
     @app.post("/works/new")
-    def create_work(title: str = Form(...), kind: str = Form("group")):
+    def create_work(request: Request, title: str = Form(...), kind: str = Form("group")):
         try:
-            work = project.create_work(title, kind)
+            work = project.create_work(title, kind, actor=_actor(request))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         key = quote(work.key, safe="")
@@ -244,11 +265,26 @@ def create_app(
             f"/works/{key}?message=Работа+создана", status_code=303
         )
 
+    @app.get("/works/{key:path}/history", response_class=HTMLResponse)
+    def work_history(request: Request, key: str):
+        if project.work_by_key(key) is None:
+            raise HTTPException(status_code=404, detail="Работа не найдена")
+        if not project.can_view_work(key, _actor(request)):
+            raise HTTPException(status_code=403, detail="Нет доступа к работе")
+        return render(
+            request,
+            "work_history.html",
+            history=project.work_history(key),
+            work=project.work_by_key(key),
+        )
+
     @app.get("/works/{key:path}", response_class=HTMLResponse)
     def work(request: Request, key: str):
         item = project.work_by_key(key)
         if item is None:
             raise HTTPException(status_code=404, detail="Работа не найдена")
+        if not project.can_view_work(key, _actor(request)):
+            raise HTTPException(status_code=403, detail="Нет доступа к работе")
         documents_list = [
             project.get_document(path) for path in item.documents
         ]
@@ -271,6 +307,65 @@ def create_app(
             documents=documents_list,
             pending=pending,
             impacts=impacts,
+            settings=project.work_settings(key),
+            members=project.work_members(key),
+            can_manage=project.can_manage_work(key, _actor(request)),
+            can_supervise=project.can_supervise(key, _actor(request)),
+            users=auth_store.list_users() if auth_store is not None else [],
+            mode_labels=SUPERVISION_MODE_LABELS,
+            permission_labels=PERMISSION_LABELS,
+            history=project.work_history(key),
+        )
+
+    @app.post("/works/{key:path}/supervisors")
+    def add_supervisor(
+        request: Request,
+        key: str,
+        user_id: int = Form(...),
+        permissions: list[str] = Form(["comment"]),
+    ):
+        user = auth_store.get_user(user_id) if auth_store is not None else None
+        if user is None:
+            raise HTTPException(status_code=400, detail="Пользователь не найден")
+        try:
+            project.add_supervisor(
+                key,
+                user.id,
+                user.login,
+                permissions=tuple(permissions),
+                actor=_actor(request),
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        return RedirectResponse(
+            f"/works/{quote(key, safe='/')}?message=" + quote("Смотрящий добавлен"),
+            status_code=303,
+        )
+
+    @app.post("/works/{key:path}/supervisors/{user_id}/remove")
+    def remove_supervisor(request: Request, key: str, user_id: int):
+        try:
+            project.remove_supervisor(key, user_id, actor=_actor(request))
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        return RedirectResponse(
+            f"/works/{quote(key, safe='/')}?message=" + quote("Смотрящий удалён"),
+            status_code=303,
+        )
+
+    @app.post("/works/{key:path}/supervision")
+    def set_supervision(
+        request: Request,
+        key: str,
+        mode: str = Form("solo"),
+    ):
+        try:
+            project.set_supervision_mode(key, mode, actor=_actor(request))
+        except (PermissionError, ValueError) as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        return RedirectResponse(
+            f"/works/{quote(key, safe='/')}?message=" + quote("Режим надзора изменён"),
+            status_code=303,
         )
 
     @app.get("/documents/new", response_class=HTMLResponse)
@@ -294,11 +389,12 @@ def create_app(
 
     @app.post("/documents/new")
     def create_document(
+        request: Request,
         path: str = Form(...),
         content: str = Form(...),
     ):
         try:
-            result = project.save_document(path.strip(), content)
+            result = project.save_document(path.strip(), content, actor=_actor(request))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         target = f"/documents/{quote(result.document.path, safe='/')}"
@@ -309,6 +405,9 @@ def create_app(
         document = project.get_document(path)
         if document is None:
             raise HTTPException(status_code=404, detail="Документ не найден")
+        actor = _actor(request)
+        if not project.can_edit_document(document.path, actor):
+            raise HTTPException(status_code=403, detail="Редактирование недоступно")
         return render(
             request,
             "edit.html",
@@ -316,12 +415,22 @@ def create_app(
             content=document.content,
             is_new=False,
             work=project.work_for(document.path),
+            can_edit=True,
         )
 
     @app.post("/documents/{path:path}/edit")
-    def save_document(path: str, content: str = Form(...)):
+    def save_document(request: Request, path: str, content: str = Form(...)):
+        actor = _actor(request)
+        if not project.can_edit_document(path, actor):
+            raise HTTPException(status_code=403, detail="Редактирование недоступно")
+        role = str(actor.get("role", "author"))
         try:
-            result = project.save_document(path, content)
+            result = project.save_document(
+                path,
+                content,
+                actor=actor,
+                publish=role in {"mentor", "admin"},
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if result.changes:
@@ -440,11 +549,93 @@ def create_app(
             status_code=303,
         )
 
+    @app.get("/documents/{path:path}/versions", response_class=HTMLResponse)
+    def document_versions(request: Request, path: str):
+        item = project.get_document(path)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Документ не найден")
+        if not project.can_view_work(project.work_key_for(item.path), _actor(request)):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        return render(
+            request,
+            "versions.html",
+            document=item,
+            versions=project.document_versions(path),
+            can_comment=project.can_comment(path, _actor(request)),
+        )
+
+    @app.get("/documents/{path:path}/versions/{version}", response_class=HTMLResponse)
+    def document_version(request: Request, path: str, version: int):
+        item = project.get_document(path)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Документ не найден")
+        if not project.can_view_work(project.work_key_for(item.path), _actor(request)):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        try:
+            snapshot = project.document_version(path, version)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Версия не найдена") from exc
+        return render(
+            request,
+            "version_detail.html",
+            document=item,
+            version=snapshot,
+            rendered=project.registry.render(item.path, snapshot.content),
+            comments=project.version_comments(path, version),
+            can_comment=project.can_comment(path, _actor(request)),
+        )
+
+    @app.post("/documents/{path:path}/versions/{version}/comments")
+    def add_version_comment(
+        request: Request,
+        path: str,
+        version: int,
+        body: str = Form(...),
+        block_key: str = Form(""),
+        anchor: str = Form(""),
+    ):
+        try:
+            project.add_version_comment(
+                path,
+                version,
+                body,
+                block_key=block_key.strip() or None,
+                anchor=anchor,
+                actor=_actor(request),
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return RedirectResponse(
+            f"/documents/{quote(path, safe='/')}/versions/{version}?message="
+            + quote("Комментарий добавлен"),
+            status_code=303,
+        )
+
+    @app.post("/documents/{path:path}/versions/{version}/comments/{comment_id}/resolve")
+    def resolve_version_comment(
+        request: Request,
+        path: str,
+        version: int,
+        comment_id: int,
+    ):
+        if not project.can_comment(path, _actor(request)):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        project.collab.resolve_comment(comment_id)
+        return RedirectResponse(
+            f"/documents/{quote(path, safe='/')}/versions/{version}?message="
+            + quote("Комментарий закрыт"),
+            status_code=303,
+        )
+
     @app.get("/documents/{path:path}", response_class=HTMLResponse)
     def document(request: Request, path: str):
         item = project.get_document(path)
         if item is None:
             raise HTTPException(status_code=404, detail="Документ не найден")
+        if not project.can_view_work(project.work_key_for(item.path), _actor(request)):
+            raise HTTPException(status_code=403, detail="Нет доступа к документу")
         parsed = parse_markdown(item.content, item.path)
         annotated = project.annotate_document(path)
         return render(
@@ -457,6 +648,9 @@ def create_app(
             recommendations=project.document_recommendations(path),
             citations=annotated["citations"] if annotated else (),
             missing_citations=annotated["missing"] if annotated else 0,
+            can_edit=project.can_edit_document(path, _actor(request)),
+            versions=project.document_versions(path)[:5],
+            open_comments=len(project.collab.comments(doc_path=path, status="open")),
         )
 
     @app.get("/changes", response_class=HTMLResponse)
@@ -500,7 +694,11 @@ def create_app(
             impacts=impacts,
             reviews=project.reviews_for(selected.id) if selected else (),
             next_url=next_url,
-            required_roles=project.required_roles(),
+            required_roles=(
+                project.required_roles(project.work_key_for(selected.doc_path))
+                if selected
+                else project.required_roles()
+            ),
             status=status or "",
             doc_path=doc_path or "",
         )
@@ -521,18 +719,35 @@ def create_app(
             ],
             reviews=project.reviews_for(change_id),
             next_url="/changes?status=pending",
+            required_roles=project.required_roles(project.work_key_for(item.doc_path)),
         )
 
-    def _default_review_role() -> str:
+    def _default_review_role(change: object | None = None) -> str:
+        if change is not None:
+            work_key = project.work_key_for(change.doc_path)
+            roles = project.required_roles(work_key)
+            if roles:
+                return roles[0]
         return "mentor" if project.config.review_mode == "mentor" else "author"
 
-    def _review(change_id: int, role: str, decision: str, next_url: str) -> RedirectResponse:
+    def _review(
+        request: Request,
+        change_id: int,
+        role: str,
+        decision: str,
+        next_url: str,
+    ) -> RedirectResponse:
         before = project.store.get_change(change_id)
         if before is None:
             raise HTTPException(status_code=404, detail="Изменение не найдено")
         try:
-            change = project.review_change(change_id, role, decision)
-        except ValueError as exc:
+            change = project.review_change(
+                change_id,
+                role or _default_review_role(before),
+                decision,
+                actor=_actor(request),
+            )
+        except (ValueError, PermissionError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         target = _safe_next(next_url, "/changes?status=pending")
         if change.status == "rejected":
@@ -545,7 +760,8 @@ def create_app(
             ]
             message = f"Подтверждено; создано воздействий: {len(impacts)}"
         else:
-            pending = set(project.required_roles()) - {
+            required = set(project.required_roles(project.work_key_for(change.doc_path)))
+            pending = required - {
                 review.reviewer_role for review in project.reviews_for(change_id)
             }
             message = "Решение записано; ожидается: " + ", ".join(sorted(pending))
@@ -553,22 +769,25 @@ def create_app(
 
     @app.post("/changes/{change_id}/confirm")
     def confirm_change(
+        request: Request,
         change_id: int,
         next: str = Form(""),
         role: str = Form(""),
     ):
-        return _review(change_id, role or _default_review_role(), "approve", next)
+        return _review(request, change_id, role, "approve", next)
 
     @app.post("/changes/{change_id}/reject")
     def reject_change(
+        request: Request,
         change_id: int,
         next: str = Form(""),
         role: str = Form(""),
     ):
-        return _review(change_id, role or _default_review_role(), "reject", next)
+        return _review(request, change_id, role, "reject", next)
 
     @app.post("/changes/bulk")
     def bulk_change(
+        request: Request,
         change_ids: list[int] = Form([]),
         decision: str = Form(...),
         role: str = Form(""),
@@ -580,12 +799,21 @@ def create_app(
             return _redirect_with_message(target, "Не выбрано ни одного изменения")
         if decision not in {"approve", "reject"}:
             raise HTTPException(status_code=400, detail="Неизвестное решение")
-        reviewer = role or _default_review_role()
         confirmed = rejected = pending = failed = 0
         for change_id in ids:
+            before = project.store.get_change(change_id)
+            if before is None:
+                failed += 1
+                continue
+            reviewer = role or _default_review_role(before)
             try:
-                item = project.review_change(change_id, reviewer, decision)
-            except (KeyError, ValueError):
+                item = project.review_change(
+                    change_id,
+                    reviewer,
+                    decision,
+                    actor=_actor(request),
+                )
+            except (KeyError, ValueError, PermissionError):
                 failed += 1
                 continue
             if item.status == "confirmed":
@@ -608,12 +836,13 @@ def create_app(
 
     @app.post("/changes/{change_id}/review")
     def review_change(
+        request: Request,
         change_id: int,
         role: str = Form(...),
         decision: str = Form(...),
         next: str = Form(""),
     ):
-        return _review(change_id, role, decision, next)
+        return _review(request, change_id, role, decision, next)
 
     @app.get("/impacts", response_class=HTMLResponse)
     def impacts(request: Request):
@@ -670,7 +899,26 @@ def create_app(
         )
         return RedirectResponse("/?message=" + quote(message), status_code=303)
 
+    @app.get("/admin/corpus", response_class=HTMLResponse)
+    def admin_corpus(request: Request):
+        _require_admin(request)
+        return render(
+            request,
+            "admin_corpus.html",
+            stats=project.stats(),
+            works=project.list_works(),
+            documents=project.list_documents(),
+            members=project.collab.members,
+            recent_events=project.collab.events(limit=100),
+            recent_versions=[
+                version
+                for document in project.list_documents()
+                for version in project.document_versions(document.path)[:3]
+            ][:100],
+        )
+
     def _render_science(request: Request, section: str) -> HTMLResponse:
+        _require_admin(request)
         data = _science_data()
         return render(
             request,
@@ -705,7 +953,8 @@ def create_app(
         return _render_science(request, "compliance")
 
     @app.get("/api/science")
-    def api_science():
+    def api_science(request: Request):
+        _require_admin(request)
         data = _science_data()
         return {
             "novelty": [asdict(card) for card in NOVELTY],

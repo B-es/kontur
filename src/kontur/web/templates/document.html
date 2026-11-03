@@ -11,8 +11,9 @@
     </p>
   </div>
   <div class="actions">
-    <a class="button" href="/documents/{{ document.path|urlquote }}/edit">Редактировать</a>
+    {% if can_edit %}<a class="button" href="/documents/{{ document.path|urlquote }}/edit">Редактировать</a>{% endif %}
     <a class="button" href="/documents/{{ document.path|urlquote }}/graph">Граф связей</a>
+    <a class="button" href="/documents/{{ document.path|urlquote }}/versions">Версии ({{ versions|length }})</a>
     <a class="button" href="/sources">Источники</a>
     <a class="button" href="/changes?doc={{ document.path|urlquote }}">Изменения</a>
   </div>

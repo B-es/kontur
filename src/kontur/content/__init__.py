@@ -31,9 +31,11 @@ from .model import (
     ChangeReview,
     Citation,
     CitationDraft,
+    ContentEvent,
     DependencyEdge,
     Document,
     DocumentTypeInfo,
+    DocumentVersion,
     Impact,
     ImpactDraft,
     ParsedDocument,
@@ -44,7 +46,11 @@ from .model import (
     ScanResult,
     Source,
     SourceDraft,
+    SupervisionMode,
+    VersionComment,
     Work,
+    WorkMember,
+    WorkSettings,
 )
 from .parser import block_map, parse_markdown
 from .registry import (

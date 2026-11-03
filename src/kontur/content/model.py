@@ -25,6 +25,8 @@ ImpactStatus = Literal["open", "resolved", "dismissed"]
 DocumentRole = Literal["summary", "body"]
 WorkKind = Literal["group", "monolith"]
 ReviewMode = Literal["author", "mentor", "both"]
+SupervisionMode = Literal["solo", "advisory", "approval"]
+MemberRole = Literal["author", "supervisor"]
 CitationStatus = Literal["resolved", "missing"]
 RecommendationStatus = Literal["open", "resolved", "dismissed"]
 
@@ -66,6 +68,22 @@ REVIEW_MODE_LABELS: dict[str, str] = {
     "author": "Подтверждает автор",
     "mentor": "Подтверждает наставник",
     "both": "Автор и наставник",
+}
+
+SUPERVISION_MODE_LABELS: dict[str, str] = {
+    "solo": "Самостоятельно",
+    "advisory": "Сопровождение",
+    "approval": "С подтверждением руководителя",
+}
+
+MEMBER_ROLE_LABELS: dict[str, str] = {
+    "author": "Автор",
+    "supervisor": "Смотрящий",
+}
+
+PERMISSION_LABELS: dict[str, str] = {
+    "comment": "комментировать",
+    "edit": "редактировать",
 }
 
 SOURCE_KIND_LABELS: dict[str, str] = {
@@ -427,3 +445,101 @@ class ProjectConfig:
     edges: tuple[DependencyEdge, ...] = ()
     review_mode: ReviewMode = "author"
     mentor_name: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class WorkMember:
+    """A user invited to a work: its author or one of several supervisors."""
+
+    id: int
+    work_key: str
+    user_id: int
+    login: str
+    role: MemberRole
+    permissions: tuple[str, ...]
+    status: str
+    added_by: int
+    created_at: str
+    revoked_at: str | None = None
+
+    @property
+    def role_label(self) -> str:
+        return MEMBER_ROLE_LABELS.get(self.role, self.role)
+
+    @property
+    def permission_labels(self) -> tuple[str, ...]:
+        return tuple(PERMISSION_LABELS.get(value, value) for value in self.permissions)
+
+    @property
+    def can_comment(self) -> bool:
+        return "comment" in self.permissions
+
+    @property
+    def can_edit(self) -> bool:
+        return "edit" in self.permissions
+
+
+@dataclass(frozen=True, slots=True)
+class WorkSettings:
+    work_key: str
+    mode: SupervisionMode
+    updated_by: str
+    updated_at: str
+
+    @property
+    def mode_label(self) -> str:
+        return SUPERVISION_MODE_LABELS.get(self.mode, self.mode)
+
+    @property
+    def approval_required(self) -> bool:
+        return self.mode == "approval"
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentVersion:
+    id: int
+    doc_path: str
+    version: int
+    content: str
+    content_hash: str
+    author_id: int
+    author_login: str
+    actor_role: str
+    parent_version: int
+    created_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class ContentEvent:
+    id: int
+    work_key: str
+    doc_path: str | None
+    version: int | None
+    actor_id: int
+    actor_login: str
+    actor_role: str
+    event_type: str
+    block_key: str | None
+    payload: str
+    created_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class VersionComment:
+    id: int
+    work_key: str
+    doc_path: str
+    version: int
+    block_key: str | None
+    anchor: str
+    author_id: int
+    author_login: str
+    author_role: str
+    body: str
+    status: str
+    created_at: str
+    resolved_at: str | None = None
+
+    @property
+    def status_label(self) -> str:
+        return "закрыт" if self.status == "resolved" else "открыт"

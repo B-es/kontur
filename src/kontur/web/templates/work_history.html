@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}История · {{ work.title }}{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="crumbs"><a href="/works">Работы</a> / <a href="/works/{{ work.key|urlquote }}">{{ work.title }}</a> / история</p>
+    <h1>История работы</h1>
+    <p class="muted">{{ history.settings.mode_label }} · смотрящих: {{ history.members|selectattr('role', 'equalto', 'supervisor')|list|length }} · версий: {{ history.versions|length }} · событий: {{ history.events|length }}</p>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Участники</h2>
+  {% if history.members %}
+  <table>
+    <thead><tr><th>Логин</th><th>Роль</th><th>Права</th><th>Добавлен</th><th>Отозван</th></tr></thead>
+    <tbody>
+    {% for member in history.members %}
+      <tr>
+        <td>{{ member.login }}</td>
+        <td>{{ member.role_label }}</td>
+        <td>{% for permission in member.permission_labels %}{{ permission }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+        <td>{{ member.created_at }}</td>
+        <td>{{ member.revoked_at or "—" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">Участники не заданы (локальный режим).</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Версии</h2>
+  {% if history.versions %}
+  <table>
+    <thead><tr><th>Документ</th><th>Версия</th><th>Автор</th><th>Роль</th><th>Создана</th><th></th></tr></thead>
+    <tbody>
+    {% for item in history.versions %}
+      <tr>
+        <td><a href="/documents/{{ item.doc_path|urlquote }}">{{ item.doc_path }}</a></td>
+        <td>v{{ item.version }}</td>
+        <td>{{ item.author_login or "—" }}</td>
+        <td>{{ item.actor_role }}</td>
+        <td>{{ item.created_at }}</td>
+        <td><a href="/documents/{{ item.doc_path|urlquote }}/versions/{{ item.version }}">открыть</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">Версий нет.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Журнал событий</h2>
+  {% if history.events %}
+  <table>
+    <thead><tr><th>Когда</th><th>Событие</th><th>Документ</th><th>Версия</th><th>Автор</th><th>Данные</th></tr></thead>
+    <tbody>
+    {% for event in history.events %}
+      <tr>
+        <td>{{ event.created_at }}</td>
+        <td><code>{{ event.event_type }}</code></td>
+        <td>{% if event.doc_path %}{{ event.doc_path }}{% else %}—{% endif %}</td>
+        <td>{% if event.version %}v{{ event.version }}{% else %}—{% endif %}</td>
+        <td>{{ event.actor_login or "—" }}{% if event.actor_role %} · {{ event.actor_role }}{% endif %}</td>
+        <td>{{ event.payload }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">Событий нет.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Комментарии к версиям</h2>
+  {% if history.comments %}
+  <ul class="comment-list">
+    {% for comment in history.comments %}
+    <li class="comment">
+      <div class="comment-head">{{ comment.doc_path }} · v{{ comment.version }} · {{ comment.author_login }} · {{ comment.created_at }} · {{ comment.status_label }}</div>
+      <div>{{ comment.body }}</div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">Комментариев нет.</p>{% endif %}
+</section>
+{% endblock %}

@@ -9,8 +9,71 @@
   </div>
   <div class="actions">
     <a class="button" href="/documents/new?work={{ work.key|urlquote }}">Добавить документ</a>
+    <a class="button" href="/works/{{ work.key|urlquote }}/history">История</a>
     <a class="button" href="/documents">Все документы</a>
   </div>
+</section>
+
+<section class="panel">
+  <h2>Надзор</h2>
+  <p class="muted">Режим: <strong>{{ settings.mode_label }}</strong>. Смотрящих: {{ members|selectattr('role', 'equalto', 'supervisor')|list|length }}.
+    {% if settings.updated_by %}Последнее изменение: {{ settings.updated_by }}, {{ settings.updated_at }}.{% endif %}
+  </p>
+  {% if can_supervise %}
+  <form method="post" action="/works/{{ work.key|urlquote }}/supervision" class="inline">
+    <label>Режим
+      <select name="mode">
+        {% for value, label in mode_labels.items() %}
+        <option value="{{ value }}" {% if settings.mode == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Изменить режим</button>
+  </form>
+  {% endif %}
+
+  {% if members %}
+  <table>
+    <thead><tr><th>Участник</th><th>Роль</th><th>Права</th><th>Добавлен</th><th></th></tr></thead>
+    <tbody>
+    {% for member in members %}
+      <tr>
+        <td>{{ member.login }}</td>
+        <td>{{ member.role_label }}</td>
+        <td>{% for permission in member.permission_labels %}{{ permission }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+        <td>{{ member.created_at }}</td>
+        <td>
+          {% if member.role == 'supervisor' and (can_manage or can_supervise) %}
+          <form method="post" action="/works/{{ work.key|urlquote }}/supervisors/{{ member.user_id }}/remove" class="inline">
+            <button type="submit" class="danger">Убрать</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Смотрящих нет. Работа идёт в режиме «самостоятельно».</p>
+  {% endif %}
+
+  {% if can_manage and users %}
+  <h3>Добавить смотрящего</h3>
+  <form method="post" action="/works/{{ work.key|urlquote }}/supervisors">
+    <label>Пользователь
+      <select name="user_id" required>
+        {% for user in users %}
+        <option value="{{ user.id }}">{{ user.login }} · {{ user.role }}{% if user.display_name %} · {{ user.display_name }}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" name="permissions" value="comment" checked> комментировать</label>
+    <label class="check"><input type="checkbox" name="permissions" value="edit"> редактировать</label>
+    <button type="submit">Добавить</button>
+  </form>
+  {% elif can_manage %}
+  <p class="muted">Чтобы выбирать смотрящих, включите вход в систему (<code>KONTUR_AUTH=1</code>) и создайте пользователей.</p>
+  {% endif %}
 </section>
 
 <section class="panel">

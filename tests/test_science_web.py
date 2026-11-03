@@ -8,7 +8,16 @@ from kontur.web.app import create_app
 
 
 def _client(tmp_path: Path) -> TestClient:
-    return TestClient(create_app(tmp_path))
+    app = create_app(tmp_path, auth=True)
+    app.state.auth.add_user("admin", "secret", role="admin")
+    client = TestClient(app)
+    response = client.post(
+        "/login",
+        data={"login": "admin", "password": "secret", "next": "/"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    return client
 
 
 def test_science_pages_render(tmp_path: Path) -> None:
