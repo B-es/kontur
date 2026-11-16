@@ -1,4 +1,4 @@
-"""Sources, bibliography entries and numeric citations.
+﻿"""Sources, bibliography entries and numeric citations.
 
 The content layer treats a citation as a link from a text block to a numbered
 source.  A source may be imported from a bibliography section or added by hand;
@@ -167,6 +167,37 @@ def parse_source_list(
     return [drafts[number] for number in sorted(drafts)]
 
 
+def _bibliography_starts(parsed: ParsedDocument) -> list[tuple[int, int]]:
+    """Return (ordinal, level) for real and pseudo bibliography headings.
+
+    DOCX files often lose Word heading styles: a line like «Источники:»
+    becomes a plain paragraph.  Treat such a paragraph as a section start when
+    it is immediately followed by numbered entries.
+    """
+
+    starts: set[tuple[int, int]] = set()
+    for heading in parsed.headings:
+        if normalize_heading(heading.text) in SOURCE_HEADINGS:
+            starts.add((heading.ordinal, heading.level or 1))
+    blocks = list(parsed.blocks)
+    for index, block in enumerate(blocks):
+        if block.kind == "heading":
+            continue
+        if block.kind not in {"paragraph", "list"}:
+            continue
+        if normalize_heading(block.text) not in SOURCE_HEADINGS:
+            continue
+        following = blocks[index + 1 : index + 5]
+        has_entry = any(
+            ENTRY_RE.match(line)
+            for candidate in following
+            for line in (candidate.raw or candidate.text).splitlines()
+        )
+        if has_entry:
+            starts.add((block.ordinal, 6))
+    return sorted(starts)
+
+
 def parse_bibliography(
     parsed: ParsedDocument,
     *,
@@ -176,17 +207,14 @@ def parse_bibliography(
     """Extract numbered entries from «Список литературы»/«Источники» sections."""
 
     drafts: list[SourceDraft] = []
-    headings = list(parsed.headings)
-    for index, heading in enumerate(headings):
-        if normalize_heading(heading.text) not in SOURCE_HEADINGS:
-            continue
+    for start_ordinal, level in _bibliography_starts(parsed):
         end_ordinal = len(parsed.blocks)
-        for later in headings[index + 1 :]:
-            if later.ordinal > heading.ordinal and (later.level or 1) <= (heading.level or 1):
+        for later in parsed.headings:
+            if later.ordinal > start_ordinal and (later.level or 1) <= level:
                 end_ordinal = later.ordinal
                 break
         for block in parsed.blocks:
-            if block.ordinal <= heading.ordinal or block.ordinal >= end_ordinal:
+            if block.ordinal <= start_ordinal or block.ordinal >= end_ordinal:
                 continue
             if block.kind == "code":
                 continue
@@ -215,7 +243,6 @@ def parse_bibliography(
                         doc_path=doc_path,
                     )
                 )
-    # De-duplicate by number, keeping the first entry in document order.
     unique: dict[int, SourceDraft] = {}
     for draft in drafts:
         unique.setdefault(draft.number, draft)

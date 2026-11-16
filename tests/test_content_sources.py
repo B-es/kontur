@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from kontur.content.parser import parse_markdown
 from kontur.content.service import ContentProject
+from kontur.content.sources import parse_bibliography
 from kontur.web.app import create_app
 
 
@@ -236,3 +238,39 @@ def test_bibliography_autoparse_banner_and_route(tmp_path: Path) -> None:
     assert response.status_code == 303
     assert "message=" in response.headers["location"]
     assert len(app.state.project.list_sources("Курсовая")) == 1
+
+def test_bibliography_paragraph_heading_without_heading_style() -> None:
+    parsed = parse_markdown(
+        "# Статья\n\nТекст [1] и [2].\n\n"
+        "Источники:\n\n"
+        "1. Иванов И. И. Первый источник. 2024. https://example.org/a\n"
+        "2. Петров П. П. Второй источник. 2023.\n"
+    )
+    drafts = parse_bibliography(parsed, work_key="Статья", doc_path="Статья.md")
+    assert [draft.number for draft in drafts] == [1, 2]
+    assert "Первый источник" in drafts[0].title
+
+def test_docx_bibliography_with_plain_heading(tmp_path: Path) -> None:
+    import io
+    import zipfile
+
+    document_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+        '<w:p><w:r><w:t>Текст [1].</w:t></w:r></w:p>'
+        '<w:p><w:r><w:t>Источники:</w:t></w:r></w:p>'
+        '<w:p><w:r><w:t>1. Иванов И. И. Первый источник. 2024. https://example.org/a</w:t></w:r></w:p>'
+        '</w:body></w:document>'
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("word/document.xml", document_xml)
+    path = tmp_path / "documents" / "Статья.docx"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(buffer.getvalue())
+
+    project = ContentProject(tmp_path)
+    project.scan()
+    assert len(project.list_sources()) == 1
+    citations = project.store.list_citations("Статья.docx")
+    assert citations and citations[0].status == "resolved"
