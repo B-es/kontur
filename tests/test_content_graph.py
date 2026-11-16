@@ -56,8 +56,10 @@ def test_graph_extracts_values_quotes_and_abbreviations_from_plain_text() -> Non
     )
     graph = build_document_graph(parsed, "Результаты.md")
     labels = {node.label for node in graph.nodes}
-    assert {"21 км", "10", "3", "критерий", "OCEL"} <= labels
-    assert any(node.detail == "значение" for node in graph.nodes)
+    assert {"критерий", "OCEL"} <= labels
+    assert "10" not in labels
+    assert "3" not in labels
+    assert not any(node.detail == "значение" for node in graph.nodes)
     assert any(node.detail == "сокращение" for node in graph.nodes)
 
 

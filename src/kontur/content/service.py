@@ -1,4 +1,4 @@
-"""Application service for the content layer.
+﻿"""Application service for the content layer.
 
 The service owns the workflow that the thesis needs to demonstrate:
 
@@ -97,8 +97,10 @@ class ContentProject:
         registry: DocumentTypeRegistry = DEFAULT_REGISTRY,
         analyzer: SemanticAnalyzer | None = None,
         config: ProjectConfig | None = None,
+        local_mode: bool = False,
     ) -> None:
         self.root = Path(root).resolve()
+        self.local_mode = bool(local_mode)
         self.root.mkdir(parents=True, exist_ok=True)
         self.config = config or load_project_config(self.root)
         configured_dir = content_dir or self.config.content_dir or "documents"
@@ -944,6 +946,25 @@ class ContentProject:
     def list_sources(self, work_key: str | None = None) -> list[Source]:
         return self.store.list_sources(work_key)
 
+    def bibliography_documents(self, work_key: str | None = None) -> list[dict[str, object]]:
+        """Return documents where the autoparser sees a bibliography list."""
+        found: list[dict[str, object]] = []
+        for document in self.store.list_documents():
+            key = self.work_key_for(document.path)
+            if work_key is not None and key != work_key:
+                continue
+            parsed = self.registry.parse(document.path, document.content)
+            drafts = parse_bibliography(parsed, work_key=key, doc_path=document.path)
+            if drafts:
+                found.append(
+                    {
+                        "path": document.path,
+                        "work_key": key,
+                        "count": len(drafts),
+                        "numbers": sorted(draft.number for draft in drafts),
+                    }
+                )
+        return sorted(found, key=lambda item: (str(item["work_key"]), str(item["path"])))
     def source_for_number(self, work_key: str, number: int) -> Source | None:
         candidates = [source for source in self.store.list_sources(work_key) if source.number == number]
         if not candidates:
@@ -1125,6 +1146,8 @@ class ContentProject:
     # review modes ------------------------------------------------------
 
     def required_roles(self, work_key: str | None = None) -> tuple[str, ...]:
+        if self.local_mode:
+            return ("author",)
         if work_key is not None and self.work_members(work_key):
             settings = self.work_settings(work_key)
             if settings.mode == "approval":

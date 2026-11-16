@@ -1,4 +1,4 @@
-"""Command-line interface for the Kontur prototype."""
+﻿"""Command-line interface for the Kontur prototype."""
 
 from __future__ import annotations
 
@@ -258,7 +258,7 @@ def _cmd_web(args: argparse.Namespace) -> int:
         ) from exc
     from .web.app import create_app
 
-    app = create_app(args.root, content_dir=args.content_dir, db_path=args.db)
+    app = create_app(args.root, content_dir=args.content_dir, db_path=args.db, local_mode=args.local)
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
@@ -609,6 +609,7 @@ def build_parser() -> argparse.ArgumentParser:
     web.add_argument("--host", default="127.0.0.1", help="bind host")
     web.add_argument("--port", type=int, default=8000, help="bind port")
     web.add_argument("--db", default=None, help="optional content SQLite path")
+    web.add_argument("--local", action="store_true", help="local mode: no auth, no supervision, self-confirm")
     web.set_defaults(func=_cmd_web)
 
     content_scan = subparsers.add_parser(

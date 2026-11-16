@@ -1,4 +1,4 @@
-"""FastAPI web interface for the Markdown content layer."""
+﻿"""FastAPI web interface for the Markdown content layer."""
 
 from __future__ import annotations
 
@@ -79,6 +79,7 @@ def create_app(
     content_dir: str | None = None,
     db_path: str | Path | None = None,
     auth: bool | None = None,
+    local_mode: bool | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Контур: содержание работы", version="0.1.0")
 
@@ -93,9 +94,10 @@ def create_app(
         response.headers["X-Request-ID"] = request_id
         return response
 
-    project = ContentProject(root, content_dir=content_dir, db_path=db_path)
+    local_mode = os.environ.get("KONTUR_LOCAL", "0") == "1" if local_mode is None else local_mode
+    project = ContentProject(root, content_dir=content_dir, db_path=db_path, local_mode=local_mode)
     app.state.project = project
-    auth_enabled = os.environ.get("KONTUR_AUTH", "0") == "1" if auth is None else auth
+    auth_enabled = False if local_mode else (os.environ.get("KONTUR_AUTH", "0") == "1" if auth is None else auth)
     auth_store = AuthStore(Path(root) / ".kontur" / "users.sqlite") if auth_enabled else None
     app.state.auth = auth_store
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -140,6 +142,7 @@ def create_app(
         context.setdefault("current_user", actor)
         context.setdefault("is_admin", actor.get("role") == "admin")
         context.setdefault("auth_enabled", auth_store is not None)
+        context.setdefault("local_mode", local_mode)
         return templates.TemplateResponse(request, name, context)
 
     def _safe_local(value: str, fallback: str = "/") -> str:
@@ -503,9 +506,22 @@ def create_app(
             "sources.html",
             sources=project.list_sources(work_key),
             selected_work=work_key or "",
+            bibliography=project.bibliography_documents(work_key),
             documents=project.list_documents(),
         )
 
+    @app.post("/sources/autoparse")
+    def autoparse_sources(work_key: str = Form(...)):
+        work_key = work_key.strip()
+        if not work_key:
+            raise HTTPException(status_code=400, detail="Выберите работу")
+        project.refresh_sources(work_key)
+        count = len(project.list_sources(work_key))
+        return RedirectResponse(
+            f"/sources?work={quote(work_key)}&message="
+            + quote(f"Автопарсер обновил источники: {count}"),
+            status_code=303,
+        )
     @app.post("/sources/new")
     def create_source(
         work_key: str = Form(...),

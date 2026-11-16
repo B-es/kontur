@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from pathlib import Path
 
@@ -239,3 +239,28 @@ def test_works_routes_and_group_creation(tmp_path: Path) -> None:
     )
     assert monolith.status_code == 303
     assert (tmp_path / "documents" / "Статья.md").exists()
+
+def test_local_mode_has_no_supervision_and_blocks_science(tmp_path: Path) -> None:
+    app = create_app(tmp_path, local_mode=True)
+    project = app.state.project
+    work = project.create_work("Локальная работа", "monolith")
+    client = TestClient(app)
+
+    assert client.get(f"/works/{work.key}").status_code == 200
+    page = client.get(f"/works/{work.key}").text
+    assert "Локальный режим без надзора" in page
+    assert "Добавить смотрящего" not in page
+    assert client.get("/science").status_code == 403
+    assert project.required_roles() == ("author",)
+
+    path = f"{work.key}.md"
+    project.save_document(path, "# Локальная работа\n\nПервый вариант.\n")
+    project.save_document(path, "# Локальная работа\n\nВторой вариант.\n")
+    pending = project.store.list_changes(status="pending", doc_path=path)
+    assert pending
+    response = client.post(
+        f"/changes/{pending[0].id}/confirm",
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert project.store.get_change(pending[0].id).status == "confirmed"

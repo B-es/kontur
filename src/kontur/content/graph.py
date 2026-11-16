@@ -1,4 +1,4 @@
-"""Entity/relationship graph for one Markdown document.
+﻿"""Entity/relationship graph for one Markdown document.
 
 The graph is derived, not stored: it is rebuilt from the current document
 content whenever the web page or API asks for it.  This keeps the graph in
@@ -33,10 +33,6 @@ URL_RE = re.compile(r"https?://[^\s<>()\[\]{}]+")
 BOLD_RE = re.compile(r"\*\*(.{1,160}?)\*\*|__(.{1,160}?)__")
 CODE_RE = re.compile(r"`([^`\n]{1,160})`")
 QUOTE_RE = re.compile(r"«([^»\n]{2,80})»|\"([^\"\n]{2,80})\"")
-NUMBER_RE = re.compile(
-    r"(?<![\w])\d+(?:[.,]\d+)?(?:\s*(?:%|км|м|кг|г|ч|мин|с|дн|руб|тыс|млн))?(?![\w])",
-    re.IGNORECASE,
-)
 ABBR_RE = re.compile(
     r"(?<![A-Za-zА-Яа-яЁё])(?:[A-ZА-ЯЁ]{2,}|[A-Za-z]+[A-Z][A-Za-z]*)(?![A-Za-zА-Яа-яЁё])"
 )
@@ -169,9 +165,7 @@ def _extract_items(text: str) -> list[tuple[str, str, str | None]]:
 
     def add(label: str, detail: str, target: str | None = None) -> None:
         label = _clean_label(label)
-        # Single-digit values are meaningful in academic text ("3 класса"),
-        # while single-letter terms are usually markup noise.
-        minimum = 1 if detail == "значение" else 2
+        minimum = 2
         if len(label) < minimum or len(label) > 120:
             return
         key = (label.casefold(), detail, target)
@@ -199,8 +193,6 @@ def _extract_items(text: str) -> list[tuple[str, str, str | None]]:
         add(label, "термин")
     for match in CODE_RE.finditer(without_links):
         add(match.group(1), "код")
-    for match in NUMBER_RE.finditer(without_links):
-        add(match.group(0), "значение")
     for match in ABBR_RE.finditer(without_links):
         add(match.group(0), "сокращение")
 

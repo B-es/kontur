@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+﻿{% extends "base.html" %}
 {% block title %}{{ work.title }} · Контур{% endblock %}
 {% block content %}
 <section class="page-head">
@@ -14,6 +14,12 @@
   </div>
 </section>
 
+{% if local_mode %}
+<section class="panel local-panel">
+  <h2>Локальный режим без надзора</h2>
+  <p class="muted">Работа ведётся без входа в систему и без смотрящих. Изменения подтверждает автор; сервер запущен с <code>--local</code>.</p>
+</section>
+{% else %}
 <section class="panel">
   <h2>Надзор</h2>
   <p class="muted">Режим: <strong>{{ settings.mode_label }}</strong>. Смотрящих: {{ members|selectattr('role', 'equalto', 'supervisor')|list|length }}.
@@ -75,6 +81,7 @@
   <p class="muted">Чтобы выбирать смотрящих, включите вход в систему (<code>KONTUR_AUTH=1</code>) и создайте пользователей.</p>
   {% endif %}
 </section>
+{% endif %}
 
 <section class="panel">
   <h2>Документы</h2>

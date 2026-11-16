@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+﻿{% extends "base.html" %}
 {% block title %}Источники · Контур{% endblock %}
 {% block content %}
 <section class="page-head">
@@ -6,57 +6,86 @@
     <h1>Источники</h1>
     <p class="muted">Реестр источников работы. Номер источника связывает его с цитатами вида <code>[1]</code> в тексте.</p>
   </div>
+  <span class="badge">в реестре: {{ sources|length }}</span>
 </section>
 
-<div class="two-col">
+{% if bibliography %}
+<section class="source-banner">
+  <div class="source-banner-head">
+    <span class="badge">Автопарсер</span>
+    <div>
+      <h2>Найден список литературы</h2>
+      <p class="muted">Можно импортировать его одной кнопкой. Сканирование также делает это автоматически, но кнопка позволяет обновить реестр сразу.</p>
+    </div>
+  </div>
+  {% for item in bibliography %}
+    <div class="source-banner-row">
+      <div>
+        <strong>{{ item.path }}</strong>
+        <span class="muted">· {{ item.count }} записей · работа {{ item.work_key }}</span>
+      </div>
+      <form method="post" action="/sources/autoparse">
+        <input type="hidden" name="work_key" value="{{ item.work_key }}">
+        <button class="primary" type="submit">Импортировать</button>
+      </form>
+    </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<div class="source-layout">
   <section class="panel">
     <h2>Вставить списком</h2>
     <p class="muted">Скопируйте список литературы. Номера сохранятся, а цитаты <code>[1]</code> сразу найдут источник.</p>
-    <form method="post" action="/sources/bulk">
-      <label>Работа
-        <select name="work_key" required>
-          {% for work in works %}
-            <option value="{{ work.key }}" {% if work.key == selected_work %}selected{% endif %}>{{ work.title }} ({{ work.kind_label }})</option>
-          {% endfor %}
-        </select>
-      </label>
-      <label>Документ (необязательно)
-        <input type="text" name="doc_path" placeholder="Курсовая/Глава 1.md">
-      </label>
-      <label>Список
-        <textarea name="entries" rows="10" required placeholder="[1] Иванов И. И. Название. 2024. https://example.org&#10;2. Петров П. П. Другая работа. 2023."></textarea>
-      </label>
-      <p class="hint">Формат: <code>[1] …</code> или <code>1. …</code>. Строки без номера получат следующий номер. URL, DOI и год распознаются автоматически.</p>
-      <button class="primary" type="submit">Разобрать и добавить</button>
-    </form>
-
-    <details>
-      <summary>Добавить один источник вручную</summary>
-      <form method="post" action="/sources/new">
-        <label>Работа
+    <form method="post" action="/sources/bulk" class="source-form">
+      <div class="form-grid">
+        <label class="field">Работа
           <select name="work_key" required>
             {% for work in works %}
               <option value="{{ work.key }}" {% if work.key == selected_work %}selected{% endif %}>{{ work.title }} ({{ work.kind_label }})</option>
             {% endfor %}
           </select>
         </label>
-        <label>Номер <input type="number" name="number" min="1" required></label>
-        <label>Название <input type="text" name="title" required></label>
-        <label>Авторы <input type="text" name="authors"></label>
-        <label>Год <input type="text" name="year"></label>
-        <label>URL <input type="text" name="url" placeholder="https://..."></label>
-        <label>DOI <input type="text" name="doi"></label>
-        <label>Тип
-          <select name="kind">
-            <option value="web">веб-источник</option>
-            <option value="book">книга</option>
-            <option value="article">статья</option>
-            <option value="standard">стандарт</option>
-            <option value="other">другое</option>
-          </select>
+        <label class="field">Документ (необязательно)
+          <input type="text" name="doc_path" placeholder="Курсовая/Глава 1.md">
         </label>
-        <label>Документ (необязательно) <input type="text" name="doc_path" placeholder="Курсовая/Глава 1.md"></label>
-        <label>Заметка <textarea name="note" rows="3"></textarea></label>
+        <label class="field span-2">Список
+          <textarea name="entries" rows="10" required placeholder="[1] Иванов И. И. Название. 2024. https://example.org&#10;2. Петров П. П. Другая работа. 2023."></textarea>
+        </label>
+      </div>
+      <p class="hint">Формат: <code>[1] …</code> или <code>1. …</code>. Строки без номера получат следующий номер. URL, DOI и год распознаются автоматически.</p>
+      <button class="primary" type="submit">Разобрать и добавить</button>
+    </form>
+
+    <details class="source-manual">
+      <summary>Добавить один источник вручную</summary>
+      <form method="post" action="/sources/new" class="source-form">
+        <div class="form-grid">
+          <label class="field span-2">Работа
+            <select name="work_key" required>
+              {% for work in works %}
+                <option value="{{ work.key }}" {% if work.key == selected_work %}selected{% endif %}>{{ work.title }} ({{ work.kind_label }})</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="field">Номер <input type="number" name="number" min="1" required></label>
+          <label class="field">Название <input type="text" name="title" required></label>
+          <label class="field">Авторы <input type="text" name="authors"></label>
+          <label class="field">Год <input type="text" name="year"></label>
+          <label class="field">URL <input type="text" name="url" placeholder="https://..."></label>
+          <label class="field">DOI <input type="text" name="doi"></label>
+          <label class="field">Тип
+            <select name="kind">
+              <option value="web">веб-источник</option>
+              <option value="book">книга</option>
+              <option value="article">статья</option>
+              <option value="standard">стандарт</option>
+              <option value="other">другое</option>
+            </select>
+          </label>
+          <label class="field">Документ (необязательно) <input type="text" name="doc_path" placeholder="Курсовая/Глава 1.md"></label>
+          <label class="field span-2">Заметка <textarea name="note" rows="3"></textarea></label>
+        </div>
         <button class="primary" type="submit">Добавить источник</button>
       </form>
     </details>
@@ -67,33 +96,38 @@
   <section class="panel">
     <div class="panel-head"><h2>Реестр</h2><span class="muted">всего: {{ sources|length }}</span></div>
     {% if sources %}
-      <table>
-        <thead><tr><th>№</th><th>Название</th><th>Тип</th><th>Где</th><th></th></tr></thead>
+      <div class="table-wrap">
+      <table class="source-registry">
+        <thead><tr><th>№</th><th>Источник</th><th>Тип</th><th>Где</th><th></th></tr></thead>
         <tbody>
         {% for source in sources %}
           <tr>
-            <td>{{ source.number }}</td>
+            <td class="source-number">{{ source.number }}</td>
             <td>
-              {{ source.title }}
-              {% if source.url %}<br><a class="muted" href="{{ source.url }}" rel="noreferrer">{{ source.url }}</a>{% endif %}
-              {% if source.authors or source.year %}<br><span class="muted">{{ source.authors }} {{ source.year }}</span>{% endif %}
+              <div class="source-title">{{ source.title }}</div>
+              {% if source.url %}<a class="source-link" href="{{ source.url }}" rel="noreferrer">{{ source.url }}</a>{% endif %}
+              {% if source.authors or source.year %}<div class="source-meta">{{ source.authors }}{% if source.authors and source.year %}, {% endif %}{{ source.year }}</div>{% endif %}
             </td>
-            <td><span class="tag">{{ source.kind_label }}</span><br><span class="muted">{{ source.origin }}</span></td>
+            <td><span class="tag">{{ source.kind_label }}</span><div class="source-meta">{{ source.origin }}</div></td>
             <td>
               {% if source.doc_path %}<a href="/documents/{{ source.doc_path|urlquote }}">{{ source.doc_path }}</a>{% endif %}
-              <br><span class="muted">{{ source.work_key }}</span>
+              <div class="source-meta">{{ source.work_key }}</div>
             </td>
-            <td>
+            <td class="source-actions">
               <form method="post" action="/sources/{{ source.id }}/delete">
-                <button type="submit">Удалить</button>
+                <button type="submit" class="danger">Удалить</button>
               </form>
             </td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
+      </div>
     {% else %}
-      <p class="muted">Источников пока нет. Вставьте список слева или оформите раздел «Список литературы» в документе и запустите сканирование.</p>
+      <div class="source-empty">
+        <p>Источников пока нет.</p>
+        <p class="muted">Вставьте список слева или оформите раздел «Список литературы» в документе и запустите сканирование.</p>
+      </div>
     {% endif %}
   </section>
 </div>

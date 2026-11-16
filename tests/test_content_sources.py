@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
@@ -207,3 +207,32 @@ def test_docx_to_markdown_basic():
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello DOCX</w:t></w:r></w:p></w:body></w:document>''')
     text = docx_to_markdown(buf.getvalue())
     assert 'Hello DOCX' in text
+
+def test_bibliography_autoparse_banner_and_route(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    _write(
+        project,
+        "Курсовая/Введение.md",
+        "# Введение\n\nОбзор [1].\n\n# Список литературы\n\n[1] Иванов И. И. Название. 2024. https://example.org/a\n",
+    )
+    project.scan()
+    rows = project.bibliography_documents("Курсовая")
+    assert len(rows) == 1
+    assert rows[0]["path"] == "Курсовая/Введение.md"
+    assert rows[0]["count"] == 1
+
+    app = create_app(tmp_path)
+    client = TestClient(app)
+    page = client.get("/sources")
+    assert page.status_code == 200
+    assert "Автопарсер" in page.text
+    assert "Импортировать" in page.text
+
+    response = client.post(
+        "/sources/autoparse",
+        data={"work_key": "Курсовая"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert "message=" in response.headers["location"]
+    assert len(app.state.project.list_sources("Курсовая")) == 1
