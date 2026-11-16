@@ -156,3 +156,54 @@ def test_web_sources_and_settings(tmp_path: Path) -> None:
     assert response.status_code == 303
     assert project.config.review_mode == "both"
     assert project.config.mentor_name == "Иванов И. И."
+
+
+def test_parse_source_list_numbers_urls_and_unnumbered_lines() -> None:
+    from kontur.content.sources import parse_source_list
+
+    drafts = parse_source_list(
+        "[1] Иванов И. И. GraphRAG. 2024. https://example.org/a\n"
+        "2. Петров П. П. Другая работа. 2023.\n"
+        "Третья строка без номера.",
+        work_key="Курсовая",
+        doc_path="Курсовая/Глава.md",
+    )
+    assert [draft.number for draft in drafts] == [1, 2, 3]
+    assert drafts[0].url == "https://example.org/a"
+    assert drafts[0].origin == "manual"
+
+
+def test_bulk_sources_web(tmp_path: Path) -> None:
+    app = create_app(tmp_path)
+    client = TestClient(app)
+    project = app.state.project
+    project.save_document("Курсовая/Глава.md", "# Глава\n\nТекст [1] и [2].\n")
+    project.scan()
+
+    response = client.post(
+        "/sources/bulk",
+        data={
+            "work_key": "Курсовая",
+            "doc_path": "Курсовая/Глава.md",
+            "entries": (
+                "[1] Иванов И. И. GraphRAG. 2024. https://example.org/a\n"
+                "2. Петров П. П. Другая работа. 2023.\n"
+            ),
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    sources = project.list_sources("Курсовая")
+    assert [source.number for source in sources] == [1, 2]
+    assert sources[0].url == "https://example.org/a"
+    assert all(source.origin == "manual" for source in sources)
+
+def test_docx_to_markdown_basic():
+    import io, zipfile
+    from kontur.content.docx import docx_to_markdown
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as z:
+        z.writestr('word/document.xml', '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello DOCX</w:t></w:r></w:p></w:body></w:document>''')
+    text = docx_to_markdown(buf.getvalue())
+    assert 'Hello DOCX' in text

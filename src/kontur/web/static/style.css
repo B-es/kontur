@@ -327,3 +327,11 @@ button.danger, .danger { color: #b91c1c; }
 .metric-card { border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
 .metric-value { font-size: 1.7rem; font-weight: 700; line-height: 1; }
 .metric-label { color: var(--muted); font-size: 0.82rem; }
+
+.steps { margin: 0; padding-left: 1.25rem; display: grid; gap: .6rem; line-height: 1.55; }
+.steps li::marker { color: #4f6f52; font-weight: 700; }
+.empty { text-align: center; padding: 2rem 1.25rem; }
+.empty h2 { margin-top: 0; }
+.button { display: inline-block; padding: .55rem .9rem; background: #2f4f3b; color: #fff; border-radius: 8px; text-decoration: none; }
+.button:hover { background: #243d2d; }
+.table td { vertical-align: top; }

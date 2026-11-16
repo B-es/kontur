@@ -7,6 +7,7 @@ LaTeX or plain text later means registering one more type.
 
 from __future__ import annotations
 
+import hashlib
 import html
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,7 @@ class DocumentType(Protocol):
     name: str
     extensions: tuple[str, ...]
     editor: str
+    binary: bool
 
     def parse(self, path: str | Path, content: str) -> ParsedDocument: ...
 
@@ -31,6 +33,10 @@ class MarkdownDocumentType:
     name: str = "markdown"
     extensions: tuple[str, ...] = (".md", ".markdown")
     editor: str = "markdown"
+    binary: bool = False
+
+    def read(self, path: str | Path) -> str:
+        return Path(path).read_text(encoding="utf-8")
 
     def parse(self, path: str | Path, content: str) -> ParsedDocument:
         return parse_markdown(content, path)
@@ -51,6 +57,10 @@ class PlainTextDocumentType:
     name: str = "plain"
     extensions: tuple[str, ...] = (".txt",)
     editor: str = "plain"
+    binary: bool = False
+
+    def read(self, path: str | Path) -> str:
+        return Path(path).read_text(encoding="utf-8")
 
     def parse(self, path: str | Path, content: str) -> ParsedDocument:
         blocks = []
@@ -95,6 +105,24 @@ class DocumentTypeRegistry:
             raise ValueError(f"unsupported document type: {path}")
         return document_type.parse(path, content)
 
+    def read(self, path: str | Path) -> str:
+        document_type = self.for_path(path)
+        if document_type is None:
+            raise ValueError(f"unsupported document type: {path}")
+        reader = getattr(document_type, "read", None)
+        if reader is not None:
+            return reader(path)
+        return Path(path).read_text(encoding="utf-8")
+
+    def digest(self, path: str | Path, content: str) -> str:
+        document_type = self.for_path(path)
+        if document_type is not None and getattr(document_type, "binary", False):
+            return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+    def editable(self, path: str | Path) -> bool:
+        return self.editor_for(path) != "readonly"
+
     def render(self, path: str | Path, content: str) -> str:
         document_type = self.for_path(path)
         if document_type is None:
@@ -124,6 +152,12 @@ class DocumentTypeRegistry:
 
 DEFAULT_REGISTRY = DocumentTypeRegistry()
 DEFAULT_REGISTRY.register(MarkdownDocumentType())
+try:
+    from .docx import DocxDocumentType
+
+    DEFAULT_REGISTRY.register(DocxDocumentType())
+except Exception:  # pragma: no cover - optional adapter must never break core
+    pass
 
 
 def register_document_type(document_type: DocumentType) -> None:

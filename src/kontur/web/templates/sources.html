@@ -10,8 +10,9 @@
 
 <div class="two-col">
   <section class="panel">
-    <h2>Добавить источник</h2>
-    <form method="post" action="/sources/new">
+    <h2>Вставить списком</h2>
+    <p class="muted">Скопируйте список литературы. Номера сохранятся, а цитаты <code>[1]</code> сразу найдут источник.</p>
+    <form method="post" action="/sources/bulk">
       <label>Работа
         <select name="work_key" required>
           {% for work in works %}
@@ -19,25 +20,48 @@
           {% endfor %}
         </select>
       </label>
-      <label>Номер <input type="number" name="number" min="1" required></label>
-      <label>Название <input type="text" name="title" required></label>
-      <label>Авторы <input type="text" name="authors"></label>
-      <label>Год <input type="text" name="year"></label>
-      <label>URL <input type="text" name="url" placeholder="https://..."></label>
-      <label>DOI <input type="text" name="doi"></label>
-      <label>Тип
-        <select name="kind">
-          <option value="web">веб-источник</option>
-          <option value="book">книга</option>
-          <option value="article">статья</option>
-          <option value="standard">стандарт</option>
-          <option value="other">другое</option>
-        </select>
+      <label>Документ (необязательно)
+        <input type="text" name="doc_path" placeholder="Курсовая/Глава 1.md">
       </label>
-      <label>Документ (необязательно) <input type="text" name="doc_path" placeholder="Курсовая/Глава 1.md"></label>
-      <label>Заметка <textarea name="note" rows="3"></textarea></label>
-      <button class="primary" type="submit">Добавить источник</button>
+      <label>Список
+        <textarea name="entries" rows="10" required placeholder="[1] Иванов И. И. Название. 2024. https://example.org&#10;2. Петров П. П. Другая работа. 2023."></textarea>
+      </label>
+      <p class="hint">Формат: <code>[1] …</code> или <code>1. …</code>. Строки без номера получат следующий номер. URL, DOI и год распознаются автоматически.</p>
+      <button class="primary" type="submit">Разобрать и добавить</button>
     </form>
+
+    <details>
+      <summary>Добавить один источник вручную</summary>
+      <form method="post" action="/sources/new">
+        <label>Работа
+          <select name="work_key" required>
+            {% for work in works %}
+              <option value="{{ work.key }}" {% if work.key == selected_work %}selected{% endif %}>{{ work.title }} ({{ work.kind_label }})</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Номер <input type="number" name="number" min="1" required></label>
+        <label>Название <input type="text" name="title" required></label>
+        <label>Авторы <input type="text" name="authors"></label>
+        <label>Год <input type="text" name="year"></label>
+        <label>URL <input type="text" name="url" placeholder="https://..."></label>
+        <label>DOI <input type="text" name="doi"></label>
+        <label>Тип
+          <select name="kind">
+            <option value="web">веб-источник</option>
+            <option value="book">книга</option>
+            <option value="article">статья</option>
+            <option value="standard">стандарт</option>
+            <option value="other">другое</option>
+          </select>
+        </label>
+        <label>Документ (необязательно) <input type="text" name="doc_path" placeholder="Курсовая/Глава 1.md"></label>
+        <label>Заметка <textarea name="note" rows="3"></textarea></label>
+        <button class="primary" type="submit">Добавить источник</button>
+      </form>
+    </details>
+
+    <p class="hint">Если список уже есть в разделе «Список литературы» документа, достаточно запустить сканирование — источники импортируются автоматически.</p>
   </section>
 
   <section class="panel">
@@ -69,7 +93,7 @@
         </tbody>
       </table>
     {% else %}
-      <p class="muted">Источников пока нет. Добавьте вручную или оформите раздел «Список литературы» в документе и запустите сканирование.</p>
+      <p class="muted">Источников пока нет. Вставьте список слева или оформите раздел «Список литературы» в документе и запустите сканирование.</p>
     {% endif %}
   </section>
 </div>

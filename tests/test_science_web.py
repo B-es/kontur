@@ -56,3 +56,11 @@ def test_science_compliance_matrix_mentions_all_sections(tmp_path: Path) -> None
     text = _client(tmp_path).get("/science/compliance").text
     for code in ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "NFR"):
         assert code in text
+
+
+def test_science_overview_has_status_table(tmp_path: Path) -> None:
+    text = _client(tmp_path).get("/science").text
+    assert "Чего не хватает" in text
+    assert "Следующий шаг" in text
+    assert "Демо-стенд" in text
+    assert "демо-стенд ≠ пилот" in text

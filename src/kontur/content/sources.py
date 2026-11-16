@@ -9,7 +9,7 @@ marks it as missing.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .model import (
     Block,
@@ -127,6 +127,44 @@ def _entry_from_line(number: int, raw: str, *, work_key: str, doc_path: str) -> 
         raw=raw,
         origin="bibliography",
     )
+
+
+def parse_source_list(
+    text: str,
+    *,
+    work_key: str,
+    doc_path: str = "",
+) -> list[SourceDraft]:
+    """Parse a pasted list of sources.
+
+    Accepted forms::
+
+        [1] Иванов И. И. Название. 2024. https://...
+        2. Петров П. П. Название. 2023.
+
+    Lines without a number are numbered sequentially.  The result is ordered by
+    source number and de-duplicated (the last entry with a number wins).
+    """
+
+    drafts: dict[int, SourceDraft] = {}
+    next_number = 1
+    for line in text.splitlines():
+        raw = line.strip()
+        if not raw or raw.startswith("#"):
+            continue
+        match = ENTRY_RE.match(raw)
+        if match:
+            number = int(match.group(1) or match.group(2))
+            body = match.group(3).strip()
+        else:
+            number = next_number
+            body = raw
+        if not body:
+            continue
+        draft = _entry_from_line(number, body, work_key=work_key, doc_path=doc_path)
+        drafts[number] = replace(draft, origin="manual")
+        next_number = max(next_number, number + 1)
+    return [drafts[number] for number in sorted(drafts)]
 
 
 def parse_bibliography(

@@ -1,4 +1,4 @@
-"""Static descriptions of the thesis novelty and comparison axes.
+﻿"""Static descriptions of the thesis novelty and comparison axes.
 
 The values here are claims and their *implemented* evidence.  Empirical
 results are produced by :mod:`kontur.research.benchmark`; the division is
@@ -79,7 +79,20 @@ class HypothesisCard:
     statement: str
     metric: str
     baseline: str
-    status: str
+    stage: str
+    shown: str
+    missing: str
+    next_step: str
+    status: str = ""
+
+
+STAGE_LABELS = {
+    "demo": "Демо-стенд",
+    "metrics": "Метрики готовы",
+    "replay": "Offline-реплей",
+    "pilot": "Пилот",
+    "stage_b": "Этап B",
+}
 
 
 HYPOTHESES = (
@@ -88,6 +101,10 @@ HYPOTHESES = (
         statement="Объектно-центричная модель точнее и проще плоского XES",
         metric="fitness / precision / сложность модели + доля многообъектных событий",
         baseline="XES, кейс = работа",
+        stage="demo",
+        shown="структурное сравнение OCEL и XES, доля многообъектных событий, потерянные связи",
+        missing="fitness/precision на реальном корпусе работ",
+        next_step="пилот: 3–5 потоков, сравнение на одном наборе",
         status="структурное сравнение на демо-стенде; fitness/precision — пилот",
     ),
     HypothesisCard(
@@ -95,6 +112,10 @@ HYPOTHESES = (
         statement="Взвешенная стоимость согласуется с экспертом лучше невзвешенной",
         metric="ROC-AUC, DeLong, bootstrap разности AUC",
         baseline="невзвешенное выравнивание",
+        stage="demo",
+        shown="взвешенная и невзвешенная стоимость на синтетических эпизодах",
+        missing="экспертная разметка «проблемный / нормальный»",
+        next_step="пилот: 200–400 PR, 2–3 эксперта",
         status="демо-стенд с синтетической разметкой; экспертная разметка — пилот",
     ),
     HypothesisCard(
@@ -102,6 +123,10 @@ HYPOTHESES = (
         statement="Показатель траектории коррелирует с оценкой и предсказывает срыв",
         metric="частная ранговая корреляция Спирмена, AUC",
         baseline="число коммитов / объём изменений",
+        stage="metrics",
+        shown="I, H, R, акты, временные ряды, dilation test",
+        missing="экспертная оценка развития и срывов",
+        next_step="пилот: 10–15 работ, частная корреляция",
         status="метрики рассчитаны; корреляция — после разметки пилота",
     ),
     HypothesisCard(
@@ -109,6 +134,10 @@ HYPOTHESES = (
         statement="Интервенции снижают долю отклонений и время ожидания ревью",
         metric="доля отклонений, время ожидания ревью, DiD",
         baseline="наблюдение без доставки",
+        stage="replay",
+        shown="offline-реплей решений координатора и эскалации",
+        missing="активная доставка и реакция участников",
+        next_step="этап B: группа, кластерная рандомизация",
         status="offline-реплей решений; эффект — этап B",
     ),
 )
@@ -178,7 +207,7 @@ ADVANTAGES = (
 
 TESTS_EVIDENCE = {
     "suite": "py -3.12 -m pytest -q -p no:tmpdir",
-    "tests": 160,
+    "tests": 164,
     "coverage": "84 %",
     "benchmark_10k": "нормализация 0.54 с, валидация 0.17 с, ошибок 0",
     "benchmark_100_works": "0.049 с",

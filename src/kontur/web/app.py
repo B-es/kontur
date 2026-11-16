@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -37,6 +37,7 @@ from ..content.model import (
 )
 from ..content.parser import parse_markdown
 from ..content.service import ContentProject, actor_fields
+from ..content.sources import parse_source_list
 from ..research import (
     ADVANTAGES,
     HYPOTHESES,
@@ -408,6 +409,11 @@ def create_app(
         actor = _actor(request)
         if not project.can_edit_document(document.path, actor):
             raise HTTPException(status_code=403, detail="Редактирование недоступно")
+        if not project.registry.editable(document.path):
+            raise HTTPException(
+                status_code=400,
+                detail="Этот формат доступен только для чтения; редактируйте Markdown-версию",
+            )
         return render(
             request,
             "edit.html",
@@ -443,6 +449,21 @@ def create_app(
             target + "?message=" + quote(message),
             status_code=303,
         )
+
+    @app.get("/documents/{path:path}/download")
+    def download_document(request: Request, path: str):
+        item = project.get_document(path)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Документ не найден")
+        if not project.can_view_work(project.work_key_for(item.path), _actor(request)):
+            raise HTTPException(status_code=403, detail="Нет доступа к документу")
+        target = (project.content_root / item.path).resolve()
+        root = project.content_root.resolve()
+        if root not in target.parents and target != root:
+            raise HTTPException(status_code=400, detail="Некорректный путь")
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail="Файл не найден")
+        return FileResponse(target, filename=target.name)
 
     @app.get("/documents/{path:path}/graph", response_class=HTMLResponse)
     def document_graph(request: Request, path: str):
@@ -515,6 +536,40 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return RedirectResponse(
             "/sources?message=" + quote("Источник добавлен"),
+            status_code=303,
+        )
+
+    @app.post("/sources/bulk")
+    def create_sources_bulk(
+        work_key: str = Form(...),
+        entries: str = Form(...),
+        doc_path: str = Form(""),
+    ):
+        work_key = work_key.strip()
+        if not work_key:
+            raise HTTPException(status_code=400, detail="Выберите работу")
+        drafts = parse_source_list(entries, work_key=work_key, doc_path=doc_path.strip())
+        if not drafts:
+            raise HTTPException(
+                status_code=400,
+                detail="Не найдено ни одной строки формата «[1] …» или «1. …»",
+            )
+        for draft in drafts:
+            project.add_source(
+                draft.work_key,
+                draft.number,
+                draft.title,
+                authors=draft.authors,
+                year=draft.year,
+                url=draft.url,
+                doi=draft.doi,
+                note=draft.note,
+                kind=draft.kind,
+                doc_path=draft.doc_path,
+            )
+        return RedirectResponse(
+            f"/sources?work={quote(work_key)}&message="
+            + quote(f"Добавлено источников: {len(drafts)}"),
             status_code=303,
         )
 
@@ -636,7 +691,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="Документ не найден")
         if not project.can_view_work(project.work_key_for(item.path), _actor(request)):
             raise HTTPException(status_code=403, detail="Нет доступа к документу")
-        parsed = parse_markdown(item.content, item.path)
+        parsed = project.registry.parse(item.path, item.content)
         annotated = project.annotate_document(path)
         return render(
             request,
@@ -649,6 +704,7 @@ def create_app(
             citations=annotated["citations"] if annotated else (),
             missing_citations=annotated["missing"] if annotated else 0,
             can_edit=project.can_edit_document(path, _actor(request)),
+            editable=project.registry.editable(path),
             versions=project.document_versions(path)[:5],
             open_comments=len(project.collab.comments(doc_path=path, status="open")),
         )

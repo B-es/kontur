@@ -125,10 +125,10 @@ class ContentProject:
         all_changes: list[Change] = []
         for path in self._iter_document_paths():
             relative = self._relative(path)
-            content = path.read_text(encoding="utf-8")
+            content = self.registry.read(path)
             parsed = self.registry.parse(relative, content)
             role = self._role_for(relative)
-            digest = content_hash(content)
+            digest = self.registry.digest(path, content)
             existing = self.store.get_document(relative)
             if existing is None:
                 document = Document(
@@ -231,8 +231,10 @@ class ContentProject:
         role = actor_role or role
         if not self.registry.supports(relative):
             raise ValueError(f"unsupported document type: {relative}")
+        if not self.registry.editable(relative):
+            raise ValueError(f"document type is read-only: {relative}")
         parsed = self.registry.parse(relative, content)
-        digest = content_hash(content)
+        digest = self.registry.digest(relative, content)
         existing = self.store.get_document(relative)
         if existing is not None and existing.content_hash == digest:
             return SaveResult(document=existing, changes=(), created=False)

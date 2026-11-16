@@ -1,52 +1,66 @@
-{% extends "base.html" %}
+﻿{% extends "base.html" %}
 {% block title %}Воздействия · Контур{% endblock %}
 {% block content %}
 <section class="page-head">
   <div>
     <h1>Воздействия</h1>
-    <p class="muted">Что нужно проверить после подтверждённых семантических изменений.</p>
-    <p class="muted">Воздействие — это зависимое место, которое нужно проверить после подтверждённого изменения. Оно может быть в том же документе (например, введение и заключение монолита) или в другом документе той же работы. Создаётся только после подтверждения человеком.</p>
-    <p class="muted">Проверка связи показывает, существует ли ещё раздел-источник и не изменился ли он после создания воздействия.</p>
+    <p class="muted">Что проверить после подтверждённых смысловых изменений.</p>
   </div>
   <form class="filters" method="get" action="/impacts" data-autosubmit="impacts-filter">
     <select name="status">
-      <option value="open" {{ "selected" if status == "open" else "" }}>открытые</option>
-      <option value="all" {{ "selected" if status == "all" else "" }}>все</option>
-      <option value="resolved" {{ "selected" if status == "resolved" else "" }}>закрытые</option>
-      <option value="dismissed" {{ "selected" if status == "dismissed" else "" }}>отклонённые</option>
+      <option value="" {% if not status %}selected{% endif %}>Все</option>
+      <option value="open" {% if status == 'open' %}selected{% endif %}>Открытые</option>
+      <option value="resolved" {% if status == 'resolved' %}selected{% endif %}>Закрытые</option>
+      <option value="dismissed" {% if status == 'dismissed' %}selected{% endif %}>Не нужны</option>
     </select>
     <button type="submit">Показать</button>
   </form>
 </section>
 
 <section class="panel">
-{% if impacts %}
-<table>
-  <thead><tr><th>Источник</th><th>Цель</th><th>Изменение</th><th>Связь</th><th>Проверка</th><th>Важность</th><th>Приоритет</th><th>Причина</th><th>Статус</th><th></th></tr></thead>
-  <tbody>
-  {% for impact in impacts %}
-    <tr>
-      <td>{{ impact.source_path }}<br><span class="muted">{{ impact.source_heading }}</span><br><span class="tag {{ 'ok' if impact.source_ok else 'danger' }}">{{ impact.source_message }}</span></td>
-      <td><a href="/documents/{{ impact.target_path|urlquote }}">{{ impact.target_path }}</a><br><span class="muted">{{ impact.target_heading }}</span><br><span class="tag {{ 'ok' if impact.target_ok else 'danger' }}">{{ impact.target_message }}</span></td>
-      <td><a href="/changes/{{ impact.change_id }}">#{{ impact.change_id }}</a></td>
-      <td>{{ impact.relation }}</td>
-      <td>{% if impact.source_path == impact.target_path %}в этом документе{% else %}в другом документе{% endif %}</td>
-      <td><span class="tag sev-{{ impact.severity }}">{{ impact.severity_label }}</span></td>
-      <td>{{ impact.priority }}</td>
-      <td>{{ impact.reason }}<br><span class="muted">{{ impact.recommendation }}</span></td>
-      <td>{{ impact.status_label }}</td>
-      <td>
-        {% if impact.status == "open" %}
-        <form method="post" action="/impacts/{{ impact.id }}/resolve"><button type="submit">Закрыть</button></form>
-        <form method="post" action="/impacts/{{ impact.id }}/dismiss"><button type="submit">Не нужно</button></form>
-        {% endif %}
-      </td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% else %}
-  <p class="muted">Воздействий нет.</p>
-{% endif %}
+  <h2>Как это работает</h2>
+  <ol class="steps">
+    <li><strong>Подтвердите изменение.</strong> Воздействия не создаются при простом сохранении. Сначала человек подтверждает, что смысл действительно изменился.</li>
+    <li><strong>Система ищет зависимости.</strong> Проверяются введение и заключение работы, связи графа и внутренние связи монолита.</li>
+    <li><strong>Проверьте цель.</strong> Откройте документ-цель, обновите формулировку и закройте воздействие. Если правка не нужна — «Не нужно».</li>
+  </ol>
+  <p class="hint">Пример: вы изменили числовой результат в главе и подтвердили изменение. Появляется воздействие на введение, где этот результат упоминается. Его нужно проверить, чтобы текст не разошёлся с главой.</p>
 </section>
+
+{% if impacts %}
+<section class="panel">
+  <h2>Список воздействий</h2>
+  <p class="muted">Всего: {{ impacts|length }}. Открытых: {{ impacts|selectattr('status', 'equalto', 'open')|list|length }}.</p>
+  <table class="table">
+    <thead><tr><th>Источник</th><th>Цель</th><th>Изменение</th><th>Связь</th><th>Проверка</th><th>Важность</th><th>Приоритет</th><th>Причина</th><th>Статус</th><th></th></tr></thead>
+    <tbody>
+    {% for impact in impacts %}
+      <tr>
+        <td>{{ impact.source_path }}<br><span class="muted">{{ impact.source_heading }}</span><br><span class="tag {{ 'ok' if impact.source_ok else 'danger' }}">{{ impact.source_message }}</span></td>
+        <td><a href="/documents/{{ impact.target_path|urlquote }}">{{ impact.target_path }}</a><br><span class="muted">{{ impact.target_heading }}</span><br><span class="tag {{ 'ok' if impact.target_ok else 'danger' }}">{{ impact.target_message }}</span></td>
+        <td><a href="/changes/{{ impact.change_id }}">#{{ impact.change_id }}</a></td>
+        <td>{{ impact.relation }}</td>
+        <td>{% if impact.source_path == impact.target_path %}в этом документе{% else %}в другом документе{% endif %}</td>
+        <td><span class="tag sev-{{ impact.severity }}">{{ impact.severity_label }}</span></td>
+        <td>{{ impact.priority }}</td>
+        <td>{{ impact.reason }}<br><span class="muted">{{ impact.recommendation }}</span></td>
+        <td>{{ impact.status_label }}</td>
+        <td>
+          {% if impact.status == 'open' %}
+          <form method="post" action="/impacts/{{ impact.id }}/resolve"><button type="submit">Проверено</button></form>
+          <form method="post" action="/impacts/{{ impact.id }}/dismiss"><button type="submit" class="secondary">Не нужно</button></form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+<section class="panel empty">
+  <h2>Пока воздействий нет</h2>
+  <p>Воздействие появляется после того, как вы подтвердите смысловое изменение. Откройте список изменений, подтвердите кандидат — и система покажет, что проверить.</p>
+  <p><a class="button" href="/changes?status=pending">Открыть неподтверждённые изменения</a></p>
+</section>
+{% endif %}
 {% endblock %}

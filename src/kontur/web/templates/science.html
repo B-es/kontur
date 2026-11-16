@@ -56,18 +56,30 @@
 </section>
 
 <section class="panel">
-  <h2>Гипотезы и статус проверки</h2>
-  <div class="science-grid">
-    {% for item in hypotheses %}
-    <article class="science-card">
-      <div class="science-code">{{ item.code }}</div>
-      <h3>{{ item.statement }}</h3>
-      <p class="muted small">Метрика: {{ item.metric }}</p>
-      <p class="muted small">База: {{ item.baseline }}</p>
-      <span class="tag">{{ item.status }}</span>
-    </article>
-    {% endfor %}
+  <div class="panel-head">
+    <h2>Гипотезы и статус проверки</h2>
+    <span class="tag">демо-стенд ≠ пилот</span>
   </div>
+  <p class="muted">Коротко: что уже показано на синтетическом стенде, чего не хватает для вывода и какой следующий шаг. Результаты пилота появятся после сбора реальных данных.</p>
+  {% set stage_names = {'demo': 'Демо-стенд', 'metrics': 'Метрики готовы', 'replay': 'Offline-реплей', 'pilot': 'Пилот', 'stage_b': 'Этап B'} %}
+  <div class="table-wrap">
+    <table class="table compact">
+      <thead><tr><th>Гипотеза</th><th>Утверждение и метрика</th><th>Статус</th><th>Что показано</th><th>Чего не хватает</th><th>Следующий шаг</th></tr></thead>
+      <tbody>
+      {% for item in hypotheses %}
+        <tr>
+          <td class="strong">{{ item.code }}</td>
+          <td>{{ item.statement }}<br><span class="muted small">Метрика: {{ item.metric }} · База: {{ item.baseline }}</span></td>
+          <td><span class="tag">{{ stage_names.get(item.stage, item.stage) }}</span></td>
+          <td>{{ item.shown }}</td>
+          <td>{{ item.missing }}</td>
+          <td>{{ item.next_step }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="hint"><strong>Демо-стенд</strong> — синтетические кейсы, проверяют, что механика считается и различия видны. <strong>Пилот</strong> — реальные работы, экспертные метки и статистические выводы. <strong>Этап B</strong> — активная доставка интервенций на группе.</p>
 </section>
 {% endif %}
 

@@ -8,10 +8,12 @@
     <p class="muted">
       {{ document.path }} · v{{ document.version }} · обновлён {{ document.updated_at }}
       · {{ "сводка" if document.role == "summary" else "основной текст" }}
+      {% if not editable %}· <span class="tag">DOCX · только чтение</span>{% endif %}
     </p>
   </div>
   <div class="actions">
-    {% if can_edit %}<a class="button" href="/documents/{{ document.path|urlquote }}/edit">Редактировать</a>{% endif %}
+    {% if can_edit and editable %}<a class="button" href="/documents/{{ document.path|urlquote }}/edit">Редактировать</a>{% endif %}
+    <a class="button" href="/documents/{{ document.path|urlquote }}/download">Скачать</a>
     <a class="button" href="/documents/{{ document.path|urlquote }}/graph">Граф связей</a>
     <a class="button" href="/documents/{{ document.path|urlquote }}/versions">Версии ({{ versions|length }})</a>
     <a class="button" href="/sources">Источники</a>
