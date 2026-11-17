@@ -42,6 +42,8 @@
     "kontur:autosubmit:" + (form.dataset.autosubmit || form.action) + ":" + location.pathname;
   const runAuto = () => {
     document.querySelectorAll("form[data-autosubmit]").forEach((form) => {
+      // Auto-submit только для GET-фильтров: POST + redirect иначе зацикливает страницу.
+      if ((form.method || "get").toLowerCase() !== "get") return;
       const key = stampKey(form);
       const last = Number(sessionStorage.getItem(key) || 0);
       if (Date.now() - last < 1500) return;

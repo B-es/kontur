@@ -264,3 +264,13 @@ def test_local_mode_has_no_supervision_and_blocks_science(tmp_path: Path) -> Non
     )
     assert response.status_code == 303
     assert project.store.get_change(pending[0].id).status == "confirmed"
+
+
+def test_home_scan_form_does_not_autosubmit(tmp_path: Path) -> None:
+    client, _ = _client(tmp_path)
+    page = client.get("/")
+    assert page.status_code == 200
+    assert 'data-autosubmit="scan"' not in page.text
+    assert 'action="/scan"' in page.text
+    # POST-формы не должны автоматически отправляться: иначе redirect зацикливает страницу.
+    assert 'form.method || "get"' in page.text
