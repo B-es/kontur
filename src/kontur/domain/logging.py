@@ -32,13 +32,40 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False)
 
 
-def configure_logging(level: str = "INFO", *, json_logs: bool = False) -> None:
-    handler = logging.StreamHandler(sys.stderr)
-    handler.addFilter(RequestIdFilter())
+def configure_logging(
+    level: str = "INFO",
+    *,
+    json_logs: bool = False,
+    log_file: str | Path | None = None,
+) -> None:
+    """Configure stderr and an optional JSONL log file.
+
+    ``log_file`` is deliberately explicit: a personal/local installation should
+    not silently write user data to a shared location.  The web command creates
+    the parent directory and passes ``.kontur/logs/kontur.jsonl`` by default.
+    """
+
+    formatter: logging.Formatter
     if json_logs:
-        handler.setFormatter(JsonFormatter())
+        formatter = JsonFormatter()
     else:
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s [%(request_id)s]: %(message)s"))
+        formatter = logging.Formatter(
+            "%(asctime)s %(levelname)s %(name)s [%(request_id)s]: %(message)s"
+        )
+    handlers: list[logging.Handler] = []
+    stream = logging.StreamHandler(sys.stderr)
+    stream.addFilter(RequestIdFilter())
+    stream.setFormatter(formatter)
+    handlers.append(stream)
+    if log_file:
+        from pathlib import Path as _Path
+
+        target = _Path(log_file)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        file_handler = logging.FileHandler(target, encoding="utf-8")
+        file_handler.addFilter(RequestIdFilter())
+        file_handler.setFormatter(JsonFormatter())
+        handlers.append(file_handler)
     root = logging.getLogger()
-    root.handlers[:] = [handler]
+    root.handlers[:] = handlers
     root.setLevel(getattr(logging, level.upper(), logging.INFO))

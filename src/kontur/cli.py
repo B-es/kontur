@@ -13,6 +13,8 @@ from pathlib import Path
 from . import __version__
 from .adapters.platform_http import create_platform_source
 from .adapters.sqlite_store import SqliteStore
+from .content.export import export_project
+from .domain.logging import configure_logging
 from .domain.auth import AuthStore
 from .adapters.pm4py_bridge import import_bpmn_pm4py
 from .domain.bpmn import import_bpmn, import_pnml, write_pnml
@@ -258,6 +260,13 @@ def _cmd_web(args: argparse.Namespace) -> int:
         ) from exc
     from .web.app import create_app
 
+    log_file = args.log_file
+    if log_file:
+        candidate = Path(log_file)
+        if not candidate.is_absolute():
+            candidate = Path(args.root) / candidate
+        log_file = str(candidate)
+    configure_logging(args.log_level, json_logs=args.json_logs, log_file=log_file)
     app = create_app(args.root, content_dir=args.content_dir, db_path=args.db, local_mode=args.local)
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
@@ -520,6 +529,13 @@ def _cmd_user_add(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_export_data(args: argparse.Namespace) -> int:
+    result = export_project(args.root, args.out)
+    print(f"archive: {result['archive']}")
+    print(f"bytes:   {result['bytes']}")
+    return 0
+
+
 def _cmd_backup(args: argparse.Namespace) -> int:
     if args.verify:
         result = verify_backup(args.verify)
@@ -610,6 +626,13 @@ def build_parser() -> argparse.ArgumentParser:
     web.add_argument("--port", type=int, default=8000, help="bind port")
     web.add_argument("--db", default=None, help="optional content SQLite path")
     web.add_argument("--local", action="store_true", help="local mode: no auth, no supervision, self-confirm")
+    web.add_argument(
+        "--log-file",
+        default=".kontur/logs/kontur.jsonl",
+        help="JSONL application log (default: .kontur/logs/kontur.jsonl; use '' to disable)",
+    )
+    web.add_argument("--json-logs", action="store_true", help="write JSON logs to stderr too")
+    web.add_argument("--log-level", default="INFO", help="log level (default: INFO)")
     web.set_defaults(func=_cmd_web)
 
     content_scan = subparsers.add_parser(
@@ -706,6 +729,14 @@ def build_parser() -> argparse.ArgumentParser:
     user_add.add_argument("--role", choices=("admin", "mentor", "author", "reviewer"), default="author")
     user_add.add_argument("--name", default="")
     user_add.set_defaults(func=_cmd_user_add)
+
+    export_data = subparsers.add_parser(
+        "export-data",
+        help="export documents, content DB, logs and configuration as a ZIP",
+    )
+    export_data.add_argument("--root", default=".", help="project root")
+    export_data.add_argument("--out", required=True, help="output ZIP path")
+    export_data.set_defaults(func=_cmd_export_data)
 
     backup = subparsers.add_parser("backup", help="create or verify a project backup")
     backup.add_argument("--root", default=".", help="project root")

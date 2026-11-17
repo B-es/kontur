@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -37,6 +37,8 @@ from ..content.model import (
 )
 from ..content.parser import parse_markdown
 from ..content.service import ContentProject, actor_fields
+from ..content.docx_export import DocxTemplate
+from ..content.export import build_project_zip
 from ..content.sources import parse_source_list
 from ..research import (
     ADVANTAGES,
@@ -467,6 +469,85 @@ def create_app(
         if not target.is_file():
             raise HTTPException(status_code=404, detail="Файл не найден")
         return FileResponse(target, filename=target.name)
+
+    @app.get("/documents/{path:path}/export", response_class=HTMLResponse)
+    def export_document_page(request: Request, path: str):
+        item = project.get_document(path)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Документ не найден")
+        if not project.can_view_work(project.work_key_for(item.path), _actor(request)):
+            raise HTTPException(status_code=403, detail="Нет доступа к документу")
+        templates_ = project.docx_templates()
+        selected = request.query_params.get("template", "gost")
+        return render(
+            request,
+            "export_docx.html",
+            document=item,
+            templates=templates_,
+            selected=selected,
+            author=(request.query_params.get("author") or _actor(request).get("login", "")),
+        )
+
+    @app.get("/documents/{path:path}/export.docx")
+    def export_document_docx(request: Request, path: str, template: str = "gost", author: str = ""):
+        item = project.get_document(path)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Документ не найден")
+        if not project.can_view_work(project.work_key_for(item.path), _actor(request)):
+            raise HTTPException(status_code=403, detail="Нет доступа к документу")
+        exported = project.export_document_docx(path, template_name=template, author=author)
+        if exported is None:
+            raise HTTPException(status_code=404, detail="Шаблон или документ не найден")
+        data, used = exported
+        filename = f"{Path(item.path).stem}.docx"
+        encoded = quote(filename)
+        return Response(
+            content=data,
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": f"attachment; filename=\"document.docx\"; filename*=UTF-8''{encoded}"},
+        )
+
+    @app.post("/docx-templates")
+    def save_docx_template(
+        request: Request,
+        name: str = Form(...),
+        label: str = Form(""),
+        font: str = Form("Times New Roman"),
+        font_size: int = Form(14),
+        heading_font: str = Form("Times New Roman"),
+        line_spacing: float = Form(1.5),
+        margin_top: float = Form(2.0),
+        margin_right: float = Form(1.5),
+        margin_bottom: float = Form(2.0),
+        margin_left: float = Form(3.0),
+        first_line_cm: float = Form(1.25),
+        alignment: str = Form("both"),
+        title_page: str = Form(""),
+        toc: str = Form(""),
+        path: str = Form(""),
+    ):
+        actor = _actor(request)
+        if actor.get("role") not in {"admin", "mentor"}:
+            raise HTTPException(status_code=403, detail="Настройка шаблонов доступна руководителю")
+        clean = "".join(ch for ch in name.strip().lower().replace(" ", "-") if ch.isalnum() or ch in "-_")
+        if not clean:
+            raise HTTPException(status_code=400, detail="Некорректное имя шаблона")
+        template = DocxTemplate(
+            name=clean,
+            label=label.strip() or clean,
+            font=font.strip() or "Times New Roman",
+            font_size=max(8, min(24, font_size)),
+            heading_font=heading_font.strip() or font.strip() or "Times New Roman",
+            line_spacing=max(1.0, min(3.0, line_spacing)),
+            margins=(max(0.5, margin_top), max(0.5, margin_right), max(0.5, margin_bottom), max(0.5, margin_left)),
+            first_line_cm=max(0.0, min(3.0, first_line_cm)),
+            alignment=alignment if alignment in {"left", "right", "center", "both"} else "both",
+            title_page=bool(title_page),
+            toc=bool(toc),
+        )
+        project.save_docx_template(template)
+        target = f"/documents/{quote(path)}/export?template={quote(clean)}" if path else "/"
+        return RedirectResponse(target, status_code=303)
 
     @app.get("/documents/{path:path}/graph", response_class=HTMLResponse)
     def document_graph(request: Request, path: str):
@@ -987,6 +1068,16 @@ def create_app(
                 for document in project.list_documents()
                 for version in project.document_versions(document.path)[:3]
             ][:100],
+        )
+
+    @app.get("/admin/corpus/export")
+    def admin_corpus_export(request: Request):
+        _require_admin(request)
+        data = build_project_zip(project.root)
+        return Response(
+            content=data,
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="kontur-corpus.zip"'},
         )
 
     def _render_science(request: Request, section: str) -> HTMLResponse:

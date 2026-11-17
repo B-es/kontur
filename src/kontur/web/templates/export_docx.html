@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Экспорт DOCX · Контур{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="crumbs"><a href="/documents/{{ document.path|urlquote }}">{{ document.title }}</a> / экспорт</p>
+    <h1>Экспорт в DOCX</h1>
+    <p class="muted">Шаблон задаёт поля, шрифт, интервал, отступ первой строки, титульный лист и оглавление — как класс LaTeX.</p>
+  </div>
+</section>
+
+<div class="science-two">
+  <section class="panel">
+    <h2>Скачать</h2>
+    <form method="get" action="/documents/{{ document.path|urlquote }}/export.docx">
+      <label class="field">Шаблон
+        <select name="template">
+          {% for key, item in templates.items() %}
+            <option value="{{ key }}" {% if key == selected %}selected{% endif %}>{{ item.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">Автор
+        <input type="text" name="author" value="{{ author }}">
+      </label>
+      <button class="primary" type="submit">Скачать .docx</button>
+    </form>
+    <p class="muted">Оглавление вставляется полем Word: после открытия нажмите F9, чтобы обновить номера страниц.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Настроить свой шаблон</h2>
+    <form method="post" action="/docx-templates" class="source-form">
+      <input type="hidden" name="path" value="{{ document.path }}">
+      <div class="form-grid">
+        <label class="field">Имя (латиницей)<input name="name" required placeholder="my-gost"></label>
+        <label class="field">Название<input name="label" placeholder="Мой ГОСТ"></label>
+        <label class="field">Шрифт<input name="font" value="Times New Roman"></label>
+        <label class="field">Размер, pt<input name="font_size" type="number" value="14" min="8" max="24"></label>
+        <label class="field">Интервал<input name="line_spacing" type="number" step="0.05" value="1.5"></label>
+        <label class="field">Отступ 1-й строки, см<input name="first_line_cm" type="number" step="0.05" value="1.25"></label>
+        <label class="field">Поле сверху, см<input name="margin_top" type="number" step="0.1" value="2"></label>
+        <label class="field">Поле справа, см<input name="margin_right" type="number" step="0.1" value="1.5"></label>
+        <label class="field">Поле снизу, см<input name="margin_bottom" type="number" step="0.1" value="2"></label>
+        <label class="field">Поле слева, см<input name="margin_left" type="number" step="0.1" value="3"></label>
+        <label class="field">Выравнивание
+          <select name="alignment">
+            <option value="both">по ширине</option>
+            <option value="left">слева</option>
+            <option value="center">по центру</option>
+            <option value="right">справа</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" name="title_page" value="1" checked> титульный лист</label>
+        <label class="check"><input type="checkbox" name="toc" value="1" checked> оглавление</label>
+      </div>
+      <button class="primary" type="submit">Сохранить шаблон</button>
+    </form>
+    <p class="muted">Пользовательский шаблон сохраняется в <code>.kontur/docx_templates/</code> и появляется в списке.</p>
+  </section>
+</div>
+{% endblock %}

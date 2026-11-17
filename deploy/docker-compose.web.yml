@@ -1,0 +1,16 @@
+services:
+  kontur-web:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["python", "-m", "kontur.cli", "web", "--root", "/data", "--host", "0.0.0.0", "--port", "8000", "--log-file", "/data/.kontur/logs/kontur.jsonl"]
+    environment:
+      KONTUR_AUTH: "1"
+      KONTUR_SECRET_KEY: "${KONTUR_SECRET_KEY:?set KONTUR_SECRET_KEY}"
+      KONTUR_SALT: "${KONTUR_SALT:?set KONTUR_SALT}"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../documents:/data/documents
+      - ../.kontur:/data/.kontur
+    restart: unless-stopped

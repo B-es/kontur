@@ -1,0 +1,15 @@
+services:
+  kontur-local:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["python", "-m", "kontur.cli", "web", "--root", "/data", "--host", "0.0.0.0", "--port", "8000", "--local", "--log-file", "/data/.kontur/logs/kontur.jsonl"]
+    environment:
+      KONTUR_LOCAL: "1"
+      KONTUR_SALT: "change-me-local"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../documents:/data/documents
+      - ../.kontur:/data/.kontur
+    restart: unless-stopped

@@ -21,6 +21,7 @@ from pathlib import Path
 
 from .collaboration import CollaborationStore
 from .diff import SemanticAnalyzer, create_semantic_analyzer, diff_document
+from .docx_export import DocxTemplate, export_docx, load_templates, save_template
 from .graph import DocumentGraph, build_document_graph
 from .model import (
     Change,
@@ -923,6 +924,29 @@ class ContentProject:
 
     def get_document(self, path: str) -> Document | None:
         return self.store.get_document(path)
+
+    def docx_templates(self) -> dict[str, DocxTemplate]:
+        return load_templates(self.root)
+
+    def export_document_docx(
+        self,
+        path: str,
+        *,
+        template_name: str = "gost",
+        author: str = "",
+    ) -> tuple[bytes, DocxTemplate] | None:
+        document = self.store.get_document(path)
+        if document is None:
+            return None
+        templates = self.docx_templates()
+        template = templates.get(template_name) or templates.get("gost")
+        if template is None:
+            return None
+        parsed = self.registry.parse(document.path, document.content)
+        return export_docx(parsed, template=template, author=author), template
+
+    def save_docx_template(self, template: DocxTemplate) -> Path:
+        return save_template(self.root, template)
 
     def document_graph(self, path: str) -> DocumentGraph | None:
         """Build the entity/relationship graph for one indexed document."""

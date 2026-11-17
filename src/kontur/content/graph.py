@@ -1,4 +1,4 @@
-﻿"""Entity/relationship graph for one Markdown document.
+"""Entity/relationship graph for one Markdown document.
 
 The graph is derived, not stored: it is rebuilt from the current document
 content whenever the web page or API asks for it.  This keeps the graph in
@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -40,6 +41,33 @@ ABBR_RE = re.compile(
 MAX_NODES = 260
 MAX_EDGES = 520
 
+SENTENCE_RE = re.compile(r"(?<=[.!?…])\s+|\n+")
+WORD_RE = re.compile(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё-]{2,}")
+
+# Conservative stop list: it is used only to split a sentence into candidate
+# noun phrases.  We do not try to lemmatise or parse morphology; a keyphrase is
+# a short sequence of content words that recurs in the text.
+STOP_WORDS = frozenset(
+    """
+    и в во на с со по для из от до за к ко о об обо при про через без
+    а но или либо что чтобы как так это эти этот эта тот та те
+    не ни же ли бы уже еще ещё только также тоже
+    является являются был была было были будет будут можно нужно
+    все всё весь вся все которые который которая которое которых
+    его её ее их наш наша наше наши ваш ваша ваше ваши
+    the a an of in on at to for from by with without and or but
+    is are was were be been being this that these those it its
+    """.split()
+)
+
+GENERIC_TERMS = frozenset(
+    """
+    работа работы работе работу работой работе тексте текст документа документ
+    раздел разделе глава главе пример примеры рисунок таблица часть части
+    вывод выводы результат результаты данные значение значения
+    """.split()
+)
+
 NODE_KIND_LABELS: dict[str, str] = {
     "document": "документ",
     "section": "раздел",
@@ -51,9 +79,14 @@ RELATION_LABELS: dict[str, str] = {
     "contains": "содержит",
     "mentions": "упоминает",
     "links_to": "ссылается на",
-    "co_occurs": "рядом в тексте",
+    "co_occurs": "в одном предложении",
     "cites": "цитирует",
+    "defines": "определяет",
 }
+
+DEFINITION_RE = re.compile(
+    r"(?:\*\*|__)(?P<term>[^*_\n]{2,80})(?:\*\*|__)\s*(?:—|–|-|:)\s*(?P<definition>[^\n]{3,240})"
+)
 
 
 def _clean_label(value: str) -> str:
@@ -157,6 +190,74 @@ class DocumentGraph:
         }
 
 
+def _sentences(text: str) -> list[str]:
+    return [part.strip() for part in SENTENCE_RE.split(text) if part.strip()]
+
+
+def _is_term(label: str) -> bool:
+    """Reject sentence fragments and overly generic one-word labels."""
+    if not label or len(label) < 3 or len(label) > 80:
+        return False
+    words = label.split()
+    if not words or len(words) > 5:
+        return False
+    if words[0].casefold() in STOP_WORDS or words[-1].casefold() in STOP_WORDS:
+        return False
+    if label.casefold() in GENERIC_TERMS:
+        return False
+    return bool(WORD_RE.search(label))
+
+
+def _extract_keyphrases(blocks: Sequence[Block], limit: int = 40) -> list[str]:
+    """Extract recurring multi-word noun-like phrases from prose.
+
+    This is intentionally a small RAKE-like pass, not an NLP pipeline: content
+    words are grouped inside a sentence, candidates are scored by frequency and
+    length, and a candidate that is only a fragment of a longer selected
+    candidate is dropped.
+    """
+
+    counts: Counter[str] = Counter()
+    display: dict[str, str] = {}
+    for block in blocks:
+        if block.kind in {"code", "heading", "table"}:
+            continue
+        for sentence in _sentences(block.text):
+            tokens = [match.group(0) for match in WORD_RE.finditer(sentence)]
+            if not tokens:
+                continue
+            for size in range(2, 5):
+                for start in range(0, len(tokens) - size + 1):
+                    phrase = tokens[start : start + size]
+                    if any(token.casefold() in STOP_WORDS for token in phrase):
+                        continue
+                    label = " ".join(phrase)
+                    if not _is_term(label):
+                        continue
+                    key = label.casefold()
+                    counts[key] += 1
+                    display.setdefault(key, label)
+    ranked = sorted(
+        ((key, count) for key, count in counts.items() if count >= 2),
+        key=lambda item: (-item[1], -len(item[0]), item[0]),
+    )
+    selected: list[str] = []
+    for key, _count in ranked:
+        if len(selected) >= limit:
+            break
+        if any(key in other.casefold() or other.casefold() in key for other in selected):
+            continue
+        selected.append(display[key])
+    return selected
+
+
+def _contains_label(text: str, label: str) -> bool:
+    if not label:
+        return False
+    pattern = r"(?<![\wА-Яа-яЁё])" + re.escape(label) + r"(?![\wА-Яа-яЁё])"
+    return re.search(pattern, text, flags=re.IGNORECASE) is not None
+
+
 def _extract_items(text: str) -> list[tuple[str, str, str | None]]:
     """Return ``(label, detail, link_target)`` for explicit Markdown signals."""
 
@@ -167,6 +268,8 @@ def _extract_items(text: str) -> list[tuple[str, str, str | None]]:
         label = _clean_label(label)
         minimum = 2
         if len(label) < minimum or len(label) > 120:
+            return
+        if detail in {"термин", "код", "сокращение"} and not _is_term(label):
             return
         key = (label.casefold(), detail, target)
         if key in seen:
@@ -210,6 +313,7 @@ def build_document_graph(
     """Build a per-document entity/relationship graph from parsed Markdown."""
 
     sources = sources or {}
+    keyphrases = _extract_keyphrases(parsed.blocks)
     nodes: dict[str, GraphNode] = {}
     edges: list[GraphEdge] = []
     edge_keys: set[tuple[str, str, str]] = set()
@@ -247,7 +351,12 @@ def build_document_graph(
         if block.kind == "code":
             return
         mentioned: list[str] = []
-        for label, detail, target in _extract_items(block.text):
+        labels: dict[str, str] = {}
+
+        def mention(label: str, detail: str) -> None:
+            label = _clean_label(label)
+            if not _is_term(label):
+                return
             entity = add_node(
                 GraphNode(
                     id=_stable_id("entity", label),
@@ -257,9 +366,13 @@ def build_document_graph(
                 )
             )
             if entity is None:
-                continue
+                return
             add_edge(source_id, entity.id, "mentions", detail)
             mentioned.append(entity.id)
+            labels[entity.id] = entity.label
+
+        for label, detail, target in _extract_items(block.text):
+            mention(label, detail)
             if target:
                 reference = add_node(
                     GraphNode(
@@ -270,14 +383,43 @@ def build_document_graph(
                     )
                 )
                 if reference is not None:
-                    add_edge(entity.id, reference.id, "links_to", target)
+                    add_edge(
+                        _stable_id("entity", _clean_label(label)),
+                        reference.id,
+                        "links_to",
+                        target,
+                    )
 
+        # Recurring phrases are real document terms, not fragments of a random
+        # phrase.  They are added only if the block actually contains them.
+        for phrase in keyphrases:
+            if _contains_label(block.text, phrase):
+                mention(phrase, "термин")
+
+        for match in DEFINITION_RE.finditer(block.text):
+            term = _clean_label(match.group("term"))
+            definition = _clean_label(match.group("definition"))
+            if not _is_term(term):
+                continue
+            mention(term, "определение")
+            entity_id = _stable_id("entity", term)
+            add_edge(source_id, entity_id, "defines", definition[:240])
+
+        # Co-occurrence is a sentence-level signal.  The old block-level pairing
+        # connected every bold fragment in a paragraph, which produced noisy
+        # "one phrase" clusters.  Here only up to four distinct entities from
+        # the same sentence are connected.
         unique = tuple(dict.fromkeys(mentioned))
-        if 2 <= len(unique) <= 4:
-            for index, first in enumerate(unique):
-                for second in unique[index + 1 :]:
+        for sentence in _sentences(block.text):
+            present = [
+                entity_id
+                for entity_id in unique
+                if _contains_label(sentence, labels.get(entity_id, ""))
+            ][:4]
+            for index, first in enumerate(present):
+                for second in present[index + 1 :]:
                     left, right = sorted((first, second))
-                    add_edge(left, right, "co_occurs", "в одном блоке")
+                    add_edge(left, right, "co_occurs", "в одном предложении")
 
     for block in parsed.blocks:
         if block.kind == "heading":
