@@ -1,10 +1,39 @@
-﻿{% extends "base.html" %}
+{% extends "base.html" %}
 {% block title %}Источники · Контур{% endblock %}
 {% block content %}
+{% if not selected_work %}
 <section class="page-head">
   <div>
     <h1>Источники</h1>
-    <p class="muted">Реестр источников работы. Номер источника связывает его с цитатами вида <code>[1]</code> в тексте.</p>
+    <p class="muted">У каждой работы свой реестр источников и свой список литературы. Выберите работу, чтобы открыть её реестр.</p>
+  </div>
+</section>
+<section class="panel">
+  <h2>Работы</h2>
+  {% if works %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Работа</th><th>Тип</th><th>Источников</th><th></th></tr></thead>
+    <tbody>
+    {% for work in works %}
+      <tr>
+        <td><a href="/works/{{ work.key|urlquote }}">{{ work.title }}</a><br><span class="muted">{{ work.key }}</span></td>
+        <td>{{ work.kind_label }}</td>
+        <td>{{ source_counts.get(work.key, 0) }}</td>
+        <td><a class="button" href="/sources?work={{ work.key|urlquote }}">Открыть реестр</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="muted">Работ пока нет. Создайте работу в разделе «Работы».</p>{% endif %}
+</section>
+{% else %}
+<section class="page-head">
+  <div>
+    <p class="crumbs"><a href="/sources">Источники</a> / {{ selected_work_obj.title }}</p>
+    <h1>Источники работы</h1>
+    <p class="muted">Реестр только для «{{ selected_work_obj.title }}». Номер источника связывает его с цитатами вида <code>[1]</code> в тексте этой работы.</p>
   </div>
   <span class="badge">в реестре: {{ sources|length }}</span>
 </section>
@@ -15,18 +44,18 @@
     <span class="badge">Автопарсер</span>
     <div>
       <h2>Найден список литературы</h2>
-      <p class="muted">Можно импортировать его одной кнопкой. Сканирование также делает это автоматически, но кнопка позволяет обновить реестр сразу.</p>
+      <p class="muted">Импорт идёт только в реестр этой работы. Сканирование также делает это автоматически, но кнопка обновляет реестр сразу.</p>
     </div>
   </div>
   {% for item in bibliography %}
     <div class="source-banner-row">
       <div>
         <strong>{{ item.path }}</strong>
-        <span class="muted">· {{ item.count }} записей · работа {{ item.work_key }}</span>
+        <span class="muted">· {{ item.count }} записей</span>
       </div>
       <form method="post" action="/sources/autoparse">
-        <input type="hidden" name="work_key" value="{{ item.work_key }}">
-        <button class="primary" type="submit">Импортировать</button>
+        <input type="hidden" name="work_key" value="{{ selected_work }}">
+        <button class="primary" type="submit">Импортировать в «{{ selected_work_obj.title }}»</button>
       </form>
     </div>
   {% endfor %}
@@ -36,15 +65,12 @@
 <div class="source-layout">
   <section class="panel">
     <h2>Вставить списком</h2>
-    <p class="muted">Скопируйте список литературы. Номера сохранятся, а цитаты <code>[1]</code> сразу найдут источник.</p>
+    <p class="muted">Скопируйте список литературы. Номера сохранятся, а цитаты <code>[1]</code> сразу найдут источник в этой работе.</p>
     <form method="post" action="/sources/bulk" class="source-form">
+      <input type="hidden" name="work_key" value="{{ selected_work }}">
       <div class="form-grid">
-        <label class="field">Работа
-          <select name="work_key" required>
-            {% for work in works %}
-              <option value="{{ work.key }}" {% if work.key == selected_work %}selected{% endif %}>{{ work.title }} ({{ work.kind_label }})</option>
-            {% endfor %}
-          </select>
+        <label class="field span-2">Работа
+          <input type="text" value="{{ selected_work_obj.title }} ({{ selected_work_obj.kind_label }})" readonly>
         </label>
         <label class="field">Документ (необязательно)
           <input type="text" name="doc_path" placeholder="Курсовая/Глава 1.md">
@@ -54,20 +80,14 @@
         </label>
       </div>
       <p class="hint">Формат: <code>[1] …</code> или <code>1. …</code>. Строки без номера получат следующий номер. URL, DOI и год распознаются автоматически.</p>
-      <button class="primary" type="submit">Разобрать и добавить</button>
+      <button class="primary" type="submit">Разобрать и добавить в эту работу</button>
     </form>
 
     <details class="source-manual">
       <summary>Добавить один источник вручную</summary>
       <form method="post" action="/sources/new" class="source-form">
+        <input type="hidden" name="work_key" value="{{ selected_work }}">
         <div class="form-grid">
-          <label class="field span-2">Работа
-            <select name="work_key" required>
-              {% for work in works %}
-                <option value="{{ work.key }}" {% if work.key == selected_work %}selected{% endif %}>{{ work.title }} ({{ work.kind_label }})</option>
-              {% endfor %}
-            </select>
-          </label>
           <label class="field">Номер <input type="number" name="number" min="1" required></label>
           <label class="field">Название <input type="text" name="title" required></label>
           <label class="field">Авторы <input type="text" name="authors"></label>
@@ -86,22 +106,35 @@
           <label class="field">Документ (необязательно) <input type="text" name="doc_path" placeholder="Курсовая/Глава 1.md"></label>
           <label class="field span-2">Заметка <textarea name="note" rows="3"></textarea></label>
         </div>
-        <button class="primary" type="submit">Добавить источник</button>
+        <button class="primary" type="submit">Добавить источник в эту работу</button>
       </form>
     </details>
 
-    <p class="hint">Если список уже есть в разделе «Список литературы» документа, достаточно запустить сканирование — источники импортируются автоматически.</p>
+    <p class="hint">Если список уже есть в разделе «Список литературы» документа, достаточно запустить сканирование — источники импортируются только в реестр этой работы.</p>
   </section>
 
   <section class="panel">
-    <div class="panel-head"><h2>Реестр</h2><span class="muted">всего: {{ sources|length }}</span></div>
+    <div class="panel-head"><h2>Реестр работы</h2><span class="muted">всего: {{ sources|length }}</span></div>
     {% if sources %}
+      <form id="copy-form" method="post" action="/sources/copy" class="source-copy-form">
+        <input type="hidden" name="source_work" value="{{ selected_work }}">
+        <label class="field">Скопировать выбранные в
+          <select name="target_work" required>
+            {% for work in works if work.key != selected_work %}
+              <option value="{{ work.key }}">{{ work.title }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button class="button" type="submit">Скопировать в другую работу</button>
+      </form>
+      <p class="hint">Номера сохраняются, если они свободны у получателя; занятые номера получают следующий свободный номер.</p>
       <div class="table-wrap">
       <table class="source-registry">
-        <thead><tr><th>№</th><th>Источник</th><th>Тип</th><th>Где</th><th></th></tr></thead>
+        <thead><tr><th><input type="checkbox" id="select-all-sources" aria-label="Выбрать все"></th><th>№</th><th>Источник</th><th>Тип</th><th>Где</th><th></th></tr></thead>
         <tbody>
         {% for source in sources %}
           <tr>
+            <td><input type="checkbox" name="source_ids" value="{{ source.id }}" form="copy-form" aria-label="Выбрать источник {{ source.number }}"></td>
             <td class="source-number">{{ source.number }}</td>
             <td>
               <div class="source-title">{{ source.title }}</div>
@@ -111,7 +144,6 @@
             <td><span class="tag">{{ source.kind_label }}</span><div class="source-meta">{{ source.origin }}</div></td>
             <td>
               {% if source.doc_path %}<a href="/documents/{{ source.doc_path|urlquote }}">{{ source.doc_path }}</a>{% endif %}
-              <div class="source-meta">{{ source.work_key }}</div>
             </td>
             <td class="source-actions">
               <form method="post" action="/sources/{{ source.id }}/delete">
@@ -123,12 +155,22 @@
         </tbody>
       </table>
       </div>
+      <script>
+      (() => {
+        const all = document.getElementById("select-all-sources");
+        if (!all) return;
+        all.addEventListener("change", () => {
+          document.querySelectorAll('input[name="source_ids"]').forEach((box) => { box.checked = all.checked; });
+        });
+      })();
+      </script>
     {% else %}
       <div class="source-empty">
-        <p>Источников пока нет.</p>
+        <p>В реестре этой работы источников пока нет.</p>
         <p class="muted">Вставьте список слева или оформите раздел «Список литературы» в документе и запустите сканирование.</p>
       </div>
     {% endif %}
   </section>
 </div>
+{% endif %}
 {% endblock %}

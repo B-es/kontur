@@ -207,7 +207,7 @@ ADVANTAGES = (
 
 TESTS_EVIDENCE = {
     "suite": "py -3.12 -m pytest -q -p no:tmpdir",
-    "tests": 177,
+    "tests": 179,
     "coverage": "84 %",
     "benchmark_10k": "нормализация 0.54 с, валидация 0.17 с, ошибок 0",
     "benchmark_100_works": "0.049 с",

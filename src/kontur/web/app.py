@@ -313,6 +313,7 @@ def create_app(
             documents=documents_list,
             pending=pending,
             impacts=impacts,
+            source_count=len(project.list_sources(key)),
             settings=project.work_settings(key),
             members=project.work_members(key),
             can_manage=project.can_manage_work(key, _actor(request)),
@@ -582,13 +583,21 @@ def create_app(
     @app.get("/sources", response_class=HTMLResponse)
     def sources(request: Request):
         work_key = request.query_params.get("work") or None
+        work = project.work_by_key(work_key) if work_key else None
+        if work_key and work is None:
+            raise HTTPException(status_code=404, detail="Работа не найдена")
         return render(
             request,
             "sources.html",
-            sources=project.list_sources(work_key),
-            selected_work=work_key or "",
-            bibliography=project.bibliography_documents(work_key),
+            sources=project.list_sources(work.key) if work else [],
+            selected_work=work.key if work else "",
+            selected_work_obj=work,
+            bibliography=project.bibliography_documents(work.key) if work else [],
             documents=project.list_documents(),
+            source_counts={
+                item.key: len(project.list_sources(item.key))
+                for item in project.list_works()
+            },
         )
 
     @app.post("/sources/autoparse")
@@ -632,7 +641,7 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return RedirectResponse(
-            "/sources?message=" + quote("Источник добавлен"),
+            f"/sources?work={quote(work_key.strip())}&message=" + quote("Источник добавлен"),
             status_code=303,
         )
 
@@ -672,9 +681,37 @@ def create_app(
 
     @app.post("/sources/{source_id}/delete")
     def delete_source(source_id: int):
+        source = project.store.get_source(source_id)
         project.delete_source(source_id)
         return RedirectResponse(
-            "/sources?message=" + quote("Источник удалён"),
+            f"/sources?work={quote(source.work_key if source else '')}&message="
+            + quote("Источник удалён"),
+            status_code=303,
+        )
+
+    @app.post("/sources/copy")
+    def copy_sources(
+        source_ids: list[int] = Form([]),
+        source_work: str = Form(...),
+        target_work: str = Form(...),
+    ):
+        if not source_ids:
+            raise HTTPException(status_code=400, detail="Выберите источники")
+        if not target_work.strip():
+            raise HTTPException(status_code=400, detail="Выберите работу-получателя")
+        try:
+            copied = project.copy_sources(source_ids, target_work.strip())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not copied:
+            message = "Источники не выбраны"
+        else:
+            renumbered = [item for item in copied if item["old_number"] != item["new_number"]]
+            message = f"Скопировано источников: {len(copied)}"
+            if renumbered:
+                message += "; часть номеров изменена из-за занятости"
+        return RedirectResponse(
+            f"/sources?work={quote(source_work.strip())}&message=" + quote(message),
             status_code=303,
         )
 

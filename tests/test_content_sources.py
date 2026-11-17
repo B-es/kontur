@@ -225,7 +225,11 @@ def test_bibliography_autoparse_banner_and_route(tmp_path: Path) -> None:
 
     app = create_app(tmp_path)
     client = TestClient(app)
-    page = client.get("/sources")
+    chooser = client.get("/sources")
+    assert chooser.status_code == 200
+    assert "У каждой работы свой реестр" in chooser.text
+
+    page = client.get("/sources?work=Курсовая")
     assert page.status_code == 200
     assert "Автопарсер" in page.text
     assert "Импортировать" in page.text

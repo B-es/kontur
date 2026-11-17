@@ -1031,6 +1031,60 @@ class ContentProject:
         self.refresh_sources(work_key)
         return source
 
+    def copy_sources(self, source_ids: Sequence[int], target_work_key: str) -> list[dict[str, object]]:
+        """Copy sources into another work's registry without touching the rest."""
+        target = self.work_by_key(target_work_key)
+        if target is None:
+            raise ValueError("target work not found")
+        originals: list[Source] = []
+        for source_id in source_ids:
+            source = self.store.get_source(int(source_id))
+            if source is not None:
+                originals.append(source)
+        if not originals:
+            return []
+        source_works = {source.work_key for source in originals}
+        if len(source_works) != 1:
+            raise ValueError("sources must belong to one work")
+        source_work = next(iter(source_works))
+        if source_work == target_work_key:
+            raise ValueError("source and target work are the same")
+        used = {source.number for source in self.store.list_sources(target_work_key)}
+        next_number = max(used, default=0) + 1
+        copied: list[dict[str, object]] = []
+        for source in sorted(originals, key=lambda item: item.number):
+            number = source.number if source.number not in used else next_number
+            while number in used:
+                number += 1
+            used.add(number)
+            next_number = max(next_number, number + 1)
+            new_source = self.store.upsert_source(
+                SourceDraft(
+                    work_key=target_work_key,
+                    number=number,
+                    title=source.title,
+                    authors=source.authors,
+                    year=source.year,
+                    url=source.url,
+                    doi=source.doi,
+                    note=source.note,
+                    kind=source.kind,
+                    doc_path="",
+                    origin="copied",
+                )
+            )
+            copied.append(
+                {
+                    "source_id": new_source.id,
+                    "title": new_source.title,
+                    "old_number": source.number,
+                    "new_number": number,
+                }
+            )
+        self.refresh_sources(target_work_key)
+        self.refresh_sources(source_work)
+        return copied
+
     def delete_source(self, source_id: int) -> None:
         source = self.store.get_source(source_id)
         self.store.delete_source(source_id)
