@@ -6,6 +6,9 @@ saves versions, adds supervisors and comments, confirms/rejects changes and
 adds sources. It does not emulate Git commits; those remain in the process
 layer.
 
+Generation is fully deterministic: the result depends only on --works and
+--cycles, no random generator is involved, so no seed is accepted.
+
 Run from the repository root:
     py -3.12 scripts/simulate_activity.py --root . --works 2 --cycles 3
 """
@@ -29,10 +32,8 @@ def main() -> int:
     parser.add_argument("--root", default=".", help="project root")
     parser.add_argument("--works", type=int, default=2, help="number of works")
     parser.add_argument("--cycles", type=int, default=3, help="editing cycles per work")
-    parser.add_argument("--seed", type=int, default=7, help="reserved for deterministic variations")
     parser.add_argument("--report", default=".kontur/synthetic-report.json")
     args = parser.parse_args()
-    del args.seed
 
     root = Path(args.root).resolve()
     project = _load_project(root)
